@@ -1,0 +1,13 @@
+{
+	"folders": [
+		{
+			"name": "remove-specific-tab-components",
+			"path": "."
+		}
+	],
+	"settings": {
+		"chat.tools.terminal.autoApprove": {
+			"npm install": true
+		}
+	}
+}
