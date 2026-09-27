@@ -46,7 +46,8 @@ export const ENTITES: Entite[] = ['PLASTIQUE', 'METAL', 'EMBALLAGE'];
 export interface EntiteMeta {
   id: Entite;
   label: string;
-  icon: string;
+  /** Code court affiché dans la pastille de l'en-tête */
+  code: string;
   /** Types BOM qui appartiennent à l'entité */
   bomTypes: BOMType[];
   description: string;
@@ -56,21 +57,21 @@ export const ENTITE_META: Record<Entite, EntiteMeta> = {
   PLASTIQUE: {
     id: 'PLASTIQUE',
     label: 'PLASTIQUE',
-    icon: '🧴',
+    code: 'PL',
     bomTypes: ['PLASTIQUE', 'PLASTIQUE_FABRIQUE', 'PLASTIQUE_IMPORTE', 'SEMI'],
     description: 'Semi-fini plastique : MRP, kits, teinture, correspondance préparé.',
   },
   METAL: {
     id: 'METAL',
     label: 'METALE',
-    icon: '🏭',
+    code: 'MT',
     bomTypes: ['METALE', 'METAL_PREPARE', 'METALISE'],
     description: 'MRP simple : besoin = PDP × BOM métal, stock métal dédié.',
   },
   EMBALLAGE: {
     id: 'EMBALLAGE',
     label: 'EMBALLAGE',
-    icon: '📦',
+    code: 'EM',
     bomTypes: [],
     description: 'Réapprovisionnement par société : niveau cible, MOQ, articles à recevoir.',
   },

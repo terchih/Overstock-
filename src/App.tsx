@@ -319,10 +319,10 @@ export default function App() {
           </button>
 
           <span
-            className="w-10 h-10 shrink-0 rounded-xl flex items-center justify-center text-xl shadow-lg"
+            className="w-10 h-10 shrink-0 rounded-xl flex items-center justify-center font-mono font-bold text-sm tracking-wider text-white shadow-lg"
             style={{ backgroundImage: `linear-gradient(135deg, ${entite === 'METAL' ? '#ef4444,#b91c1c' : entite === 'EMBALLAGE' ? '#10b981,#047857' : '#a855f7,#7e22ce'})` }}
           >
-            {meta.icon}
+            {meta.code}
           </span>
 
           <div className="flex-1 min-w-0 leading-tight">
@@ -353,7 +353,7 @@ export default function App() {
             >
               {(['METAL', 'PLASTIQUE', 'EMBALLAGE'] as Entite[]).map(e => (
                 <option key={e} value={e} className="bg-slate-900">
-                  {ENTITE_META[e].icon} {ENTITE_META[e].label}
+                  {ENTITE_META[e].label}
                 </option>
               ))}
             </select>
