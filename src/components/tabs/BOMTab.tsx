@@ -16,6 +16,8 @@ const TC: Record<BOMType, string> = {
   PLASTIQUE: 'bg-yellow-100 text-yellow-700',
   PLASTIQUE_FABRIQUE: 'bg-yellow-100 text-yellow-700',
   PLASTIQUE_IMPORTE: 'bg-yellow-100 text-yellow-700',
+  METALE: 'bg-slate-200 text-slate-800',
+  METAL_PREPARE: 'bg-slate-300 text-slate-900',
   METALISE: 'bg-purple-100 text-purple-700',
   MATIERE: 'bg-gray-100 text-gray-600',
 };

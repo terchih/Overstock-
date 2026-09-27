@@ -71,6 +71,8 @@ export const formatBOMType = (t: string | undefined): string => {
     case 'PLASTIQUE_FABRIQUE': return 'plastique';
     case 'PLASTIQUE_IMPORTE': return 'plastique';
     case 'PLASTIQUE': return 'plastique';
+    case 'METALE': return 'métal';
+    case 'METAL_PREPARE': return 'métal';
     case 'METALISE': return 'metalise';
     case 'MATIERE': return 'matière';
     default: return String(t).toLowerCase();

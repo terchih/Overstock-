@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import type { User, StoredUser } from '../types';
-import { ADMIN_EMAILS } from '../types';
 import { hashPwd, verifyPwd, uid } from '../utils/fmt';
 import { getUsers, saveUser, saveSession } from '../utils/store-supabase';
 
@@ -85,130 +84,99 @@ export default function AuthPage({ onAuth }: Props) {
     setLoading(false);
   };
 
+  const inputCls =
+    'w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-800 placeholder:text-slate-400 ' +
+    'transition-all focus:bg-white focus:outline-none focus:border-blue-400 focus:ring-4 focus:ring-blue-500/10';
+
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-800 via-blue-900 to-indigo-900 flex items-center justify-center p-4">
-      <div className="w-full max-w-md">
+    <div className="min-h-screen bg-slate-950 flex items-center justify-center p-4 relative overflow-hidden">
+      <div
+        className="pointer-events-none absolute inset-0"
+        style={{ background: 'radial-gradient(70% 60% at 50% -10%, rgba(37,99,235,0.25), transparent 70%)' }}
+      />
+
+      <div className="relative w-full max-w-md">
         <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center w-20 h-20 bg-white/10 rounded-2xl mb-4 backdrop-blur">
-            <span className="text-4xl">🏭</span>
+          <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-gradient-to-br from-blue-500 to-indigo-600 shadow-2xl shadow-blue-900/50 mb-4">
+            <span className="text-3xl">🏭</span>
           </div>
-          <h1 className="text-3xl font-bold text-white">MRP</h1>
-          <p className="text-blue-200 mt-1">Gestion du Surstock Semi-Fini Plastique</p>
+          <h1 className="text-2xl font-bold text-white tracking-tight">MRP</h1>
+          <p className="text-slate-400 text-sm mt-1.5">Planification industrielle multi-entités</p>
         </div>
 
-        <div className="bg-white rounded-2xl shadow-2xl overflow-hidden">
-          <div className="flex border-b border-gray-100">
-            <button
-              onClick={() => { setTab('login'); setErr(''); }}
-              className={`flex-1 py-4 text-sm font-semibold transition-colors ${tab==='login' ? 'bg-blue-600 text-white' : 'text-gray-500 hover:bg-gray-50'}`}
-            >
-              Se connecter
-            </button>
-            <button
-              onClick={() => { setTab('register'); setErr(''); }}
-              className={`flex-1 py-4 text-sm font-semibold transition-colors ${tab==='register' ? 'bg-blue-600 text-white' : 'text-gray-500 hover:bg-gray-50'}`}
-            >
-              Créer un compte
-            </button>
+        <div className="bg-white rounded-2xl shadow-2xl overflow-hidden ring-1 ring-black/5">
+          <div className="flex p-1.5 gap-1 bg-slate-100">
+            {(['login', 'register'] as const).map(k => (
+              <button
+                key={k}
+                onClick={() => { setTab(k); setErr(''); }}
+                className={`flex-1 py-2.5 text-sm font-semibold rounded-lg transition-all ${
+                  tab === k
+                    ? 'bg-white text-slate-900 shadow-sm'
+                    : 'text-slate-500 hover:text-slate-700'
+                }`}
+              >
+                {k === 'login' ? 'Se connecter' : 'Créer un compte'}
+              </button>
+            ))}
           </div>
 
           <div className="p-8">
             {err && (
-              <div className="mb-4 px-4 py-3 bg-red-50 border border-red-200 text-red-600 rounded-lg text-sm">
-                ⚠️ {err}
+              <div className="mb-5 px-4 py-3 bg-red-50 border border-red-200 text-red-700 rounded-xl text-sm flex items-start gap-2">
+                <span aria-hidden>⚠️</span>
+                <span className="min-w-0 break-words">{err}</span>
               </div>
             )}
 
             {tab === 'login' ? (
               <form onSubmit={doLogin} className="space-y-4">
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Email</label>
-                  <input
-                    type="email"
-                    value={email}
-                    onChange={e => setEmail(e.target.value)}
-                    required
-                    className="w-full px-4 py-3 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm"
-                    placeholder="INSERER VOTRE MAIL"
-                  />
+                  <label className="block text-xs font-semibold text-slate-600 mb-1.5 uppercase tracking-wide">Email</label>
+                  <input type="email" value={email} onChange={e => setEmail(e.target.value)} required
+                    className={inputCls} placeholder="vous@entreprise.com" autoComplete="email" />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Mot de passe</label>
-                  <input
-                    type="password"
-                    value={pwd}
-                    onChange={e => setPwd(e.target.value)}
-                    required
-                    className="w-full px-4 py-3 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm"
-                    placeholder="••••••••"
-                  />
+                  <label className="block text-xs font-semibold text-slate-600 mb-1.5 uppercase tracking-wide">Mot de passe</label>
+                  <input type="password" value={pwd} onChange={e => setPwd(e.target.value)} required
+                    className={inputCls} placeholder="••••••••" autoComplete="current-password" />
                 </div>
-                <button
-                  type="submit"
-                  disabled={loading}
-                  className="w-full bg-blue-600 hover:bg-blue-700 text-white py-3 rounded-xl font-semibold transition-colors disabled:opacity-50"
-                >
-                  {loading ? 'Connexion…' : 'Se connecter →'}
+                <button type="submit" disabled={loading}
+                  className="w-full mt-2 bg-slate-900 hover:bg-slate-800 text-white py-3 rounded-xl font-semibold text-sm transition-all hover:shadow-lg hover:shadow-slate-900/20 disabled:opacity-50 disabled:cursor-not-allowed">
+                  {loading ? 'Connexion…' : 'Se connecter'}
                 </button>
               </form>
             ) : (
               <form onSubmit={doRegister} className="space-y-4">
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Nom complet</label>
-                  <input
-                    type="text"
-                    value={name}
-                    onChange={e => setName(e.target.value)}
-                    required
-                    className="w-full px-4 py-3 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm"
-                    placeholder="INSERER VOTRE NOM COMPLET"
-                  />
+                  <label className="block text-xs font-semibold text-slate-600 mb-1.5 uppercase tracking-wide">Nom complet</label>
+                  <input type="text" value={name} onChange={e => setName(e.target.value)} required
+                    className={inputCls} placeholder="Votre nom" autoComplete="name" />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Email</label>
-                  <input
-                    type="email"
-                    value={email}
-                    onChange={e => setEmail(e.target.value)}
-                    required
-                    className="w-full px-4 py-3 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm"
-                    placeholder="INSERER VOTRE MAIL"
-                  />
+                  <label className="block text-xs font-semibold text-slate-600 mb-1.5 uppercase tracking-wide">Email</label>
+                  <input type="email" value={email} onChange={e => setEmail(e.target.value)} required
+                    className={inputCls} placeholder="vous@entreprise.com" autoComplete="email" />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Mot de passe</label>
-                  <input
-                    type="password"
-                    value={pwd}
-                    onChange={e => setPwd(e.target.value)}
-                    required
-                    className="w-full px-4 py-3 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm"
-                    placeholder="6 caractères minimum"
-                  />
+                  <label className="block text-xs font-semibold text-slate-600 mb-1.5 uppercase tracking-wide">Mot de passe</label>
+                  <input type="password" value={pwd} onChange={e => setPwd(e.target.value)} required
+                    className={inputCls} placeholder="6 caractères minimum" autoComplete="new-password" />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Confirmer</label>
-                  <input
-                    type="password"
-                    value={pwd2}
-                    onChange={e => setPwd2(e.target.value)}
-                    required
-                    className="w-full px-4 py-3 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm"
-                    placeholder="••••••••"
-                  />
+                  <label className="block text-xs font-semibold text-slate-600 mb-1.5 uppercase tracking-wide">Confirmer</label>
+                  <input type="password" value={pwd2} onChange={e => setPwd2(e.target.value)} required
+                    className={inputCls} placeholder="••••••••" autoComplete="new-password" />
                 </div>
-                <button
-                  type="submit"
-                  disabled={loading}
-                  className="w-full bg-blue-600 hover:bg-blue-700 text-white py-3 rounded-xl font-semibold transition-colors disabled:opacity-50"
-                >
-                  {loading ? '⏳ Création…' : 'Créer mon compte →'}
+                <button type="submit" disabled={loading}
+                  className="w-full mt-2 bg-slate-900 hover:bg-slate-800 text-white py-3 rounded-xl font-semibold text-sm transition-all hover:shadow-lg hover:shadow-slate-900/20 disabled:opacity-50 disabled:cursor-not-allowed">
+                  {loading ? 'Création…' : 'Créer mon compte'}
                 </button>
               </form>
             )}
 
-            <p className="text-center text-xs text-gray-400 mt-6">
-              🔒 Données privées • Espace partagé cloud
+            <p className="text-center text-[11px] text-slate-400 mt-6">
+              🔒 Espace privé · données synchronisées
             </p>
           </div>
         </div>

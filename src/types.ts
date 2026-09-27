@@ -34,7 +34,59 @@ export type BOMType =
   | 'PLASTIQUE_FABRIQUE'
   | 'PLASTIQUE_IMPORTE'
   | 'METALISE'
+  | 'METALE'
+  | 'METAL_PREPARE'
   | 'MATIERE';
+
+// ── Entités ERP : chaque entité a ses propres onglets, ses données et son calcul ──
+export type Entite = 'PLASTIQUE' | 'METAL' | 'EMBALLAGE';
+
+export const ENTITES: Entite[] = ['PLASTIQUE', 'METAL', 'EMBALLAGE'];
+
+export interface EntiteMeta {
+  id: Entite;
+  label: string;
+  icon: string;
+  /** Types BOM qui appartiennent à l'entité */
+  bomTypes: BOMType[];
+  description: string;
+}
+
+export const ENTITE_META: Record<Entite, EntiteMeta> = {
+  PLASTIQUE: {
+    id: 'PLASTIQUE',
+    label: 'PLASTIQUE',
+    icon: '🧴',
+    bomTypes: ['PLASTIQUE', 'PLASTIQUE_FABRIQUE', 'PLASTIQUE_IMPORTE', 'SEMI'],
+    description: 'Semi-fini plastique : MRP, kits, teinture, correspondance préparé.',
+  },
+  METAL: {
+    id: 'METAL',
+    label: 'METALE',
+    icon: '🏭',
+    bomTypes: ['METALE', 'METAL_PREPARE', 'METALISE'],
+    description: 'MRP simple : besoin = PDP × BOM métal, stock métal dédié.',
+  },
+  EMBALLAGE: {
+    id: 'EMBALLAGE',
+    label: 'EMBALLAGE',
+    icon: '📦',
+    bomTypes: [],
+    description: 'Réapprovisionnement par société : niveau cible, MOQ, articles à recevoir.',
+  },
+};
+
+/** Entité d'un type BOM (null = hors périmètre des 3 entités) */
+export const entiteOfBomType = (t: string | undefined): Entite | null => {
+  const v = String(t || '').trim().toUpperCase();
+  for (const e of ENTITES) {
+    if (ENTITE_META[e].bomTypes.includes(v as BOMType)) return e;
+  }
+  return null;
+};
+
+export const isMetalBomType = (t: string | undefined): boolean => entiteOfBomType(t) === 'METAL';
+export const isPlastiqueBomType = (t: string | undefined): boolean => entiteOfBomType(t) === 'PLASTIQUE';
 
 export interface BOMRow {
   id: string;
@@ -53,6 +105,40 @@ export interface StockRow {
   stock: number;
   emplacement?: string;
 }
+
+// ── Emballage : réapprovisionnement par société (table dédiée, hors BOM) ──
+export interface EmballageRow {
+  id: string;
+  /** Société (MONO ELECTRIC, BMS ELECTRIC, …) */
+  societe: string;
+  /** Référence interne article d'emballage (LEM001, LEM020a, …) */
+  reference: string;
+  designation: string;
+  /** Consommation mensuelle moyenne */
+  consoMensuelle: number;
+  /** Stock actuel (position physique) */
+  stockActuel: number;
+  /** Articles à recevoir (commandes en cours, confirmées) */
+  aRecevoir: number;
+  /** Couverture cible en mois (défaut 2) */
+  cibleMois: number;
+  /** Quantité minimale de commande */
+  moq: number;
+  /** Conditionnement : arrondi de la commande à ce multiple */
+  multiple: number;
+}
+
+/** Ligne d'emballage calculée (colonnes du tableau de gestion) */
+export interface EmballageComputed extends EmballageRow {
+  conso2Mois: number;
+  couverture: number | null;
+  couvPlusCmd: number | null;
+  qteCommander: number;
+  qteFinale: number;
+  etat: EmballageEtat;
+}
+
+export type EmballageEtat = 'LANCER_COMMANDE' | 'STOCK_NORMAL' | 'SANS_CONSO';
 
 export type BesoinsNet = Record<string, number>;
 
@@ -97,14 +183,23 @@ export interface KitRow {
   components: KitComponent[];
 }
 
-export type SharedKey = 'pdp' | 'bom' | 'stock' | 'stockTeinture' | 'correspondancePrepare';
-export type SharedRows = PDPRow[] | BOMRow[] | StockRow[] | CorrespondanceRow[];
+export type SharedKey =
+  | 'pdp'
+  | 'bom'
+  | 'stock'
+  | 'stockTeinture'
+  | 'stockMetal'
+  | 'emballage'
+  | 'correspondancePrepare';
+export type SharedRows = PDPRow[] | BOMRow[] | StockRow[] | EmballageRow[] | CorrespondanceRow[];
 
 export interface SharedData {
   pdp: PDPRow[];
   bom: BOMRow[];
   stock: StockRow[];
   stockTeinture: StockRow[];
+  stockMetal: StockRow[];
+  emballage: EmballageRow[];
   correspondancePrepare: CorrespondanceRow[];
 }
 
@@ -114,9 +209,13 @@ export type Tab =
   | 'bom'
   | 'stock'
   | 'stockTeinture'
+  | 'stockMetal'
+  | 'emballage'
   | 'teinture'
   | 'besoinSF'
   | 'surplus'
+  | 'surplusMetal'
+  | 'surplusEmballage'
   | 'kits'
   | 'correspondance';
 
@@ -256,4 +355,36 @@ export interface MrpResult {
   checks: MrpCheck[];
   /** Propositions de correspondances/modifications — jamais appliquées automatiquement */
   preparedProposals: PreparedProposal[];
+}
+
+// ── MRP Métal (simple : PDP × BOM métal, stock métal dédié) ──
+export interface MetalComponent {
+  codeERP: string;
+  designation: string;
+  type: string;
+  nmoule?: string;
+  stock: number | null;
+  besoinsNet: BesoinsNet;
+  besoinTotal: number;
+  surplus: number | null;
+  status: MrpStatus;
+  rupture: boolean;
+  ruptureWeek?: string;
+  trace: MrpTraceRow[];
+  pfCount: number;
+}
+
+export interface MetalQuality {
+  nbComponents: number;
+  nbWithStock: number;
+  nbWithoutStock: string[];
+  nbRuptures: number;
+  nbSurplus: number;
+  nbRuptureHebdo: number;
+}
+
+export interface MetalResult {
+  weeks: string[];
+  components: MetalComponent[];
+  quality: MetalQuality;
 }

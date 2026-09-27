@@ -1,36 +1,51 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type {
-  PDPRow, BOMRow, StockRow,
-  SharedKey, SharedRows, User, Tab, CorrespondanceRow,
+  PDPRow, BOMRow, StockRow, EmballageRow,
+  SharedKey, SharedRows, User, Tab, Entite, CorrespondanceRow,
 } from './types';
+import { ENTITE_META } from './types';
 import {
   isLive, getSession, clearSession,
   seedDefaultUsers, loadSharedData, saveSharedData, subscribeShared, backupBom,
 } from './utils/store-supabase';
 import { computeSurplus, computeKits } from './utils/calc';
 import { computeMrpEngine } from './utils/mrp';
+import { computeMetal, filterBomByEntite } from './utils/calc-metal';
+import { computeEmballage } from './utils/calc-emballage';
 import { uid } from './utils/fmt';
 import { normCode } from './utils/prepare';
 import AuthPage from './components/AuthPage';
+import EntiteSelect from './components/EntiteSelect';
 import ImportModal from './components/ImportModal';
 import PDPTab from './components/tabs/PDPTab';
 import BOMTab from './components/tabs/BOMTab';
 import StockTab from './components/tabs/StockTab';
 import BesoinSFTab from './components/tabs/BesoinSFTab';
 import SurplusTab from './components/tabs/SurplusTab';
+import SurplusMetalTab from './components/tabs/SurplusMetalTab';
+import SurplusEmballageTab from './components/tabs/SurplusEmballageTab';
+import EmballageTab from './components/tabs/EmballageTab';
+import MetalDashboard from './components/tabs/MetalDashboard';
+import EmballageDashboard from './components/tabs/EmballageDashboard';
 import KitsTab from './components/tabs/KitsTab';
 import DashboardTab from './components/tabs/DashboardTab';
 import TeintureTab from './components/tabs/TeintureTab';
 import CorrespondanceTab from './components/tabs/CorrespondanceTab';
 
+const ENTITE_KEY = 'mrp_entite_v1';
+
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
+  const [entite, setEntite] = useState<Entite | null>(null);
+  const [lastEntite, setLastEntite] = useState<Entite | null>(null);
   const [tab, setTab] = useState<Tab>('dashboard');
 
   const [pdp, setPdp] = useState<PDPRow[]>([]);
   const [bom, setBom] = useState<BOMRow[]>([]);
   const [stock, setStock] = useState<StockRow[]>([]);
   const [stockTeinture, setStockTeinture] = useState<StockRow[]>([]);
+  const [stockMetal, setStockMetal] = useState<StockRow[]>([]);
+  const [emballage, setEmballage] = useState<EmballageRow[]>([]);
   const [correspondance, setCorrespondance] = useState<CorrespondanceRow[]>([]);
 
   const [syncing, setSyncing] = useState(false);
@@ -53,6 +68,12 @@ export default function App() {
       if (u) {
         setUser(u);
         await restoreData();
+        // L'entité mémorisée sert uniquement à surligner la tuile :
+        // le lanceur doit TOUJOURS s'afficher après connexion.
+        try {
+          const saved = localStorage.getItem(ENTITE_KEY) as Entite | null;
+          if (saved && ENTITE_META[saved]) setLastEntite(saved);
+        } catch { /* */ }
       }
     };
     init();
@@ -65,6 +86,8 @@ export default function App() {
         case 'bom': setBom(rows as BOMRow[]); break;
         case 'stock': setStock(rows as StockRow[]); break;
         case 'stockTeinture': setStockTeinture(rows as StockRow[]); break;
+        case 'stockMetal': setStockMetal(rows as StockRow[]); break;
+        case 'emballage': setEmballage(rows as EmballageRow[]); break;
         case 'correspondancePrepare': setCorrespondance(rows as CorrespondanceRow[]); break;
       }
       setLastSync(new Date().toLocaleTimeString('fr-FR'));
@@ -75,12 +98,14 @@ export default function App() {
   const restoreData = async () => {
     try {
       const d = await loadSharedData();
-      const hasData = [d.pdp, d.bom, d.stock, d.stockTeinture, d.correspondancePrepare].some(arr => arr.length > 0);
+      const hasData = [d.pdp, d.bom, d.stock, d.stockTeinture, d.stockMetal, d.emballage, d.correspondancePrepare].some(arr => arr.length > 0);
       if (hasData) {
         setPdp(d.pdp);
         setBom(d.bom);
         setStock(d.stock);
         setStockTeinture(d.stockTeinture);
+        setStockMetal(d.stockMetal);
+        setEmballage(d.emballage);
         setCorrespondance(d.correspondancePrepare);
       }
       setLastSync(new Date().toLocaleTimeString('fr-FR'));
@@ -92,6 +117,25 @@ export default function App() {
   const onAuth = async (u: User) => {
     setUser(u);
     await restoreData();
+  };
+
+  const selectEntite = (e: Entite) => {
+    setEntite(e);
+    setLastEntite(e);
+    setTab('dashboard');
+    try { localStorage.setItem(ENTITE_KEY, e); } catch { /* */ }
+  };
+
+  const changeEntite = (e: Entite) => {
+    setEntite(e);
+    setLastEntite(e);
+    setTab('dashboard');
+    try { localStorage.setItem(ENTITE_KEY, e); } catch { /* */ }
+  };
+
+  const backToLauncher = () => {
+    setEntite(null);
+    if (entite) setLastEntite(entite);
   };
 
   const persist = useCallback(async (key: SharedKey, rows: SharedRows) => {
@@ -110,6 +154,8 @@ export default function App() {
   const handleBOM = (d: BOMRow[]) => { setBom(d); void persist('bom', d); };
   const handleStock = (d: StockRow[]) => { setStock(d); void persist('stock', d); };
   const handleStockTeinture = (d: StockRow[]) => { setStockTeinture(d); void persist('stockTeinture', d); };
+  const handleStockMetal = (d: StockRow[]) => { setStockMetal(d); void persist('stockMetal', d); };
+  const handleEmballage = (d: EmballageRow[]) => { setEmballage(d); void persist('emballage', d); };
   const handleCorrespondance = (d: CorrespondanceRow[]) => { setCorrespondance(d); void persist('correspondancePrepare', d); };
 
   const handleImport = (rows: SharedRows) => {
@@ -130,6 +176,8 @@ export default function App() {
         break;
       case 'stock': handleStock(rows as StockRow[]); break;
       case 'stockTeinture': handleStockTeinture(rows as StockRow[]); break;
+      case 'stockMetal': handleStockMetal(rows as StockRow[]); break;
+      case 'emballage': handleEmballage(rows as EmballageRow[]); break;
       case 'correspondancePrepare':
         // Fusion : ne remplace jamais la table (un import vide ou raté ne doit
         // pas faire disparaître les lignes existantes). Les lignes déjà présentes
@@ -168,84 +216,197 @@ export default function App() {
   const logout = () => {
     clearSession();
     setUser(null);
-    setPdp([]); setBom([]); setStock([]); setStockTeinture([]); setCorrespondance([]);
+    setEntite(null);
+    setPdp([]); setBom([]); setStock([]); setStockTeinture([]); setStockMetal([]); setEmballage([]); setCorrespondance([]);
   };
 
-  const surplus = useMemo(
-    () => computeSurplus(pdp, bom, stock),
-    [pdp, bom, stock]
-  );
+  // ── Calculs par entité ──
+  // Plastique : on conserve la BOM complète et l'algorithme existant, strictement
+  // inchangés (MATIERE / FINI / METALISE continuent de participer au calcul comme avant).
+  // Le cloisonnement strict ne s'applique qu'aux NOUVELLES entités.
+  const bomPlastique = bom;
 
+  // Métal : sous-ensemble dédié (types métal uniquement) + explosion des sous-ensembles.
+  const bomMetal = useMemo(() => filterBomByEntite(bom, 'METAL'), [bom]);
+
+  const surplus = useMemo(
+    () => computeSurplus(pdp, bomPlastique, stock),
+    [pdp, bomPlastique, stock]
+  );
   const kits = useMemo(
-    () => computeKits(pdp, bom, stock, classeOverrides),
-    [pdp, bom, stock, classeOverrides]
+    () => computeKits(pdp, bomPlastique, stock, classeOverrides),
+    [pdp, bomPlastique, stock, classeOverrides]
   );
 
   const besoinCount = surplus.filter(r => r.besoinTotal > 0).length;
 
   const mrp = useMemo(
-    () => computeMrpEngine(pdp, bom, stock, correspondance),
-    [pdp, bom, stock, correspondance]
+    () => computeMrpEngine(pdp, bomPlastique, stock, correspondance),
+    [pdp, bomPlastique, stock, correspondance]
   );
 
-  if (!user) return <AuthPage onAuth={onAuth} />;
+  const mrpMetal = useMemo(
+    () => computeMetal(pdp, bomMetal, stockMetal),
+    [pdp, bomMetal, stockMetal]
+  );
 
-  const navTabs: { id: Tab; label: string; badge?: number }[] = [
-    { id: 'dashboard', label: '📈 Dashboard' },
-    { id: 'pdp', label: '📊 PDP', badge: pdp.length },
-    { id: 'bom', label: '🗂️ BOM', badge: bom.length },
-    { id: 'stock', label: '📦 Stock Plastique', badge: stock.length },
-    { id: 'stockTeinture', label: '🎨 Stock Teinture', badge: stockTeinture.length },
-    { id: 'teinture', label: '🖌️ Teinture', badge: bom.filter(b => /metal/i.test(b.type)).length },
-    { id: 'besoinSF', label: '📋 Besoin SF', badge: besoinCount },
-    { id: 'surplus', label: '⚡ Surplus', badge: mrp.quality.nbRuptures },
-    { id: 'kits', label: '🧩 Kits', badge: kits.length },
-    { id: 'correspondance', label: '🔗 Correspondance', badge: correspondance.filter(r => r.actif).length },
-  ];
+  const emballageComputed = useMemo(() => computeEmballage(emballage), [emballage]);
+
+  // Nombre de références distinctes par entité (affiché sur le lanceur)
+  const entiteCounts = useMemo<Record<Entite, number>>(() => {
+    const distinct = (codes: string[]) =>
+      new Set(codes.map(c => String(c || '').trim().toUpperCase()).filter(Boolean)).size;
+    return {
+      METAL: distinct([...bomMetal.map(b => b.codeERP), ...stockMetal.map(s => s.codeERP)]),
+      PLASTIQUE: distinct([...bomPlastique.map(b => b.codeERP), ...stock.map(s => s.codeERP)]),
+      EMBALLAGE: emballage.length,
+    };
+  }, [bomMetal, bomPlastique, stock, stockMetal, emballage]);
+
+  if (!user) return <AuthPage onAuth={onAuth} />;
+  if (!entite) {
+    return (
+      <EntiteSelect
+        user={user}
+        lastEntite={lastEntite}
+        onSelect={selectEntite}
+        onLogout={logout}
+        counts={entiteCounts}
+        isLive={isLive}
+      />
+    );
+  }
+
+  const meta = ENTITE_META[entite];
+
+  // ── Onglets : une navigation par entité ──
+  const navTabs: { id: Tab; label: string; badge?: number }[] =
+    entite === 'PLASTIQUE' ? [
+      { id: 'dashboard', label: '📈 Dashboard' },
+      { id: 'pdp', label: '📊 PDP', badge: pdp.length },
+      { id: 'bom', label: '🗂️ BOM', badge: bomPlastique.length },
+      { id: 'stock', label: '📦 Stock Plastique', badge: stock.length },
+      { id: 'stockTeinture', label: '🎨 Stock Teinture', badge: stockTeinture.length },
+      { id: 'teinture', label: '🖌️ Teinture', badge: bomPlastique.filter(b => /metal/i.test(b.type)).length },
+      { id: 'besoinSF', label: '📋 Besoin SF', badge: besoinCount },
+      { id: 'surplus', label: '⚡ Surplus', badge: mrp.quality.nbRuptures },
+      { id: 'kits', label: '🧩 Kits', badge: kits.length },
+      { id: 'correspondance', label: '🔗 Correspondance', badge: correspondance.filter(r => r.actif).length },
+    ] : entite === 'METAL' ? [
+      { id: 'dashboard', label: '📈 Dashboard' },
+      { id: 'pdp', label: '📊 PDP', badge: pdp.length },
+      { id: 'bom', label: '🗂️ BOM', badge: bomMetal.length },
+      { id: 'stockMetal', label: '⚙️ Stock Métal', badge: stockMetal.length },
+      { id: 'surplusMetal', label: '⚡ Surplus', badge: mrpMetal.quality.nbRuptures },
+    ] : [
+      { id: 'dashboard', label: '📈 Dashboard' },
+      { id: 'pdp', label: '📊 PDP', badge: pdp.length },
+      { id: 'emballage', label: '📦 Emballage', badge: emballage.length },
+      { id: 'stock', label: '🏷️ Stock', badge: stock.length },
+      { id: 'surplusEmballage', label: '⚡ Surplus', badge: emballageComputed.filter(r => r.etat === 'LANCER_COMMANDE').length },
+    ];
 
   return (
-    <div className="min-h-screen bg-gray-50 flex flex-col">
-      <header className="bg-slate-800 text-white sticky top-0 z-40 shadow-lg">
-        <div className="max-w-screen-xl mx-auto px-4 py-3 flex items-center gap-4">
-          <span className="text-2xl">🏭</span>
-          <div className="flex-1 min-w-0">
-            <h1 className="text-base font-bold leading-tight">MRP</h1>
-            <div className="flex items-center gap-2 text-xs text-gray-400">
+    <div className="min-h-screen bg-slate-100 flex flex-col">
+      <header className="sticky top-0 z-40 bg-slate-900/95 backdrop-blur text-white shadow-lg shadow-slate-900/10 border-b border-white/5">
+        <div className="max-w-screen-2xl mx-auto px-4 h-16 flex items-center gap-3">
+          <button
+            onClick={backToLauncher}
+            title="Retour au choix d'entité"
+            className="w-9 h-9 shrink-0 flex items-center justify-center rounded-xl bg-white/5 hover:bg-white/15 text-white text-xl leading-none transition-colors"
+          >
+            ‹
+          </button>
+
+          <span
+            className="w-10 h-10 shrink-0 rounded-xl flex items-center justify-center text-xl shadow-lg"
+            style={{ backgroundImage: `linear-gradient(135deg, ${entite === 'METAL' ? '#ef4444,#b91c1c' : entite === 'EMBALLAGE' ? '#10b981,#047857' : '#a855f7,#7e22ce'})` }}
+          >
+            {meta.icon}
+          </span>
+
+          <div className="flex-1 min-w-0 leading-tight">
+            <h1 className="text-sm font-bold flex items-center gap-2">
+              <span className="hidden sm:inline">MRP</span>
+              <span className="px-2 py-0.5 rounded-lg bg-white/10 text-[11px] font-semibold tracking-wide">
+                {meta.label}
+              </span>
+            </h1>
+            <p className="text-[11px] text-slate-400 flex items-center gap-1.5">
               {syncing ? (
-                <><div className="w-2 h-2 rounded-full bg-blue-400 animate-ping" /><span>Sync…</span></>
+                <><span className="w-1.5 h-1.5 rounded-full bg-blue-400 animate-ping" /><span>Synchronisation…</span></>
               ) : (
-                <><div className={`w-2 h-2 rounded-full ${isLive ? 'bg-green-500' : 'bg-amber-500'}`} />
-                <span>{isLive ? 'Cloud' : 'Local'} • Sauvegardé {lastSync}</span></>
+                <>
+                  <span className={`w-1.5 h-1.5 rounded-full ${isLive ? 'bg-emerald-400' : 'bg-amber-400'}`} />
+                  <span>{isLive ? 'Cloud' : 'Local'} · {lastSync}</span>
+                </>
               )}
-            </div>
+            </p>
           </div>
-          <div className="flex items-center gap-2">
-            <div className={`w-8 h-8 rounded-full flex items-center justify-center text-white text-sm font-bold ${user.role === 'admin' ? 'bg-amber-500' : 'bg-blue-500'}`}>
-              {user.name.charAt(0).toUpperCase()}
+
+          <div className="flex items-center gap-2 shrink-0">
+            <select
+              value={entite}
+              onChange={e => changeEntite(e.target.value as Entite)}
+              title="Changer d'entité"
+              className="hidden sm:block px-2.5 py-1.5 bg-white/5 hover:bg-white/15 text-white text-xs font-semibold rounded-xl border border-white/10 focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer transition-colors"
+            >
+              {(['METAL', 'PLASTIQUE', 'EMBALLAGE'] as Entite[]).map(e => (
+                <option key={e} value={e} className="bg-slate-900">
+                  {ENTITE_META[e].icon} {ENTITE_META[e].label}
+                </option>
+              ))}
+            </select>
+
+            <div className="hidden md:flex items-center gap-2 pl-3 border-l border-white/10">
+              <span
+                className={`w-8 h-8 rounded-full flex items-center justify-center text-white text-xs font-bold ring-2 ring-white/10 ${
+                  user.role === 'admin' ? 'bg-gradient-to-br from-amber-400 to-amber-600' : 'bg-gradient-to-br from-blue-500 to-indigo-600'
+                }`}
+              >
+                {user.name.charAt(0).toUpperCase()}
+              </span>
+              <div className="leading-none">
+                <p className="text-xs font-semibold flex items-center gap-1">
+                  {user.name}
+                  {user.role === 'admin' && (
+                    <span className="px-1.5 py-0.5 bg-amber-400 text-amber-900 rounded text-[9px] font-bold">ADMIN</span>
+                  )}
+                </p>
+                <p className="text-[11px] text-slate-400 mt-0.5">{user.email}</p>
+              </div>
             </div>
-            <div className="hidden sm:block">
-              <p className="text-xs font-semibold leading-none flex items-center gap-1">
-                {user.name}
-                {user.role === 'admin' && <span className="px-1.5 py-0.5 bg-amber-400 text-amber-900 rounded text-[10px] font-bold">ADMIN</span>}
-              </p>
-              <p className="text-xs text-slate-400 leading-none mt-0.5">{user.email}</p>
-            </div>
-            <button onClick={logout} className="ml-1 px-2 py-1 bg-red-600/20 hover:bg-red-600/40 text-red-300 text-xs rounded-lg">⏻</button>
+
+            <button
+              onClick={logout}
+              title="Se déconnecter"
+              className="w-9 h-9 flex items-center justify-center rounded-xl bg-white/5 hover:bg-red-500/30 text-slate-300 hover:text-red-200 transition-colors"
+            >
+              ⏻
+            </button>
           </div>
         </div>
       </header>
 
-      <nav className="bg-white border-b border-gray-200 sticky top-14 z-30">
-        <div className="max-w-screen-xl mx-auto px-2 flex overflow-x-auto gap-0.5 py-1">
+      <nav className="sticky top-16 z-30 bg-white/90 backdrop-blur border-b border-slate-200">
+        <div className="max-w-screen-2xl mx-auto px-3 flex gap-1 overflow-x-auto py-2">
           {navTabs.map(t => (
             <button
               key={t.id}
               onClick={() => setTab(t.id)}
-              className={`flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-medium whitespace-nowrap transition-colors ${tab === t.id ? 'bg-slate-800 text-white' : 'text-gray-600 hover:bg-gray-100'}`}
+              className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-sm font-medium whitespace-nowrap transition-all ${
+                tab === t.id
+                  ? 'bg-slate-900 text-white shadow-md shadow-slate-900/20'
+                  : 'text-slate-600 hover:bg-slate-100'
+              }`}
             >
               {t.label}
               {t.badge !== undefined && t.badge > 0 && (
-                <span className={`px-1.5 py-0.5 rounded-full text-xs font-bold ${tab === t.id ? 'bg-white/20 text-white' : 'bg-blue-100 text-blue-600'}`}>
+                <span
+                  className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums ${
+                    tab === t.id ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-600'
+                  }`}
+                >
                   {t.badge}
                 </span>
               )}
@@ -254,30 +415,54 @@ export default function App() {
         </div>
       </nav>
 
-      <main className="flex-1 max-w-screen-xl mx-auto w-full px-3 sm:px-6 py-5">
-        {tab === 'dashboard' && <DashboardTab surplus={surplus} stock={stock} kits={kits} />}
-        {tab === 'pdp' && <PDPTab data={pdp} onChange={handlePDP} onImport={() => setImportTarget('pdp')} />}
-        {tab === 'bom' && <BOMTab data={bom} onChange={handleBOM} onImport={() => setImportTarget('bom')} isAdmin={user.role === 'admin'} />}
-        {tab === 'stock' && <StockTab data={stock} onChange={handleStock} onImport={() => setImportTarget('stock')} title="📦 Stock Plastique" />}
-        {tab === 'stockTeinture' && <StockTab data={stockTeinture} onChange={handleStockTeinture} onImport={() => setImportTarget('stockTeinture')} title="🎨 Stock Teinture" />}
-        {tab === 'besoinSF' && <BesoinSFTab surplus={surplus} />}
-        {tab === 'teinture' && <TeintureTab pdp={pdp} bom={bom} stock={stock} stockTeinture={stockTeinture} />}
-        {tab === 'surplus' && <SurplusTab mrp={mrp} stock={stock} />}
-        {tab === 'kits' && <KitsTab kits={kits} pdp={pdp} bom={bom} stock={stock} classeOverrides={classeOverrides} onClasseOverrides={setClasseOverrides} />}
-        {tab === 'correspondance' && (
-          <CorrespondanceTab
-            correspondance={correspondance}
-            onChange={handleCorrespondance}
-            mrp={mrp}
-            bom={bom}
-            stock={stock}
-            onImport={() => setImportTarget('correspondancePrepare')}
-          />
+      <main className="flex-1 max-w-screen-2xl mx-auto w-full px-3 sm:px-6 py-6">
+        {entite === 'PLASTIQUE' && (
+          <>
+            {tab === 'dashboard' && <DashboardTab surplus={surplus} stock={stock} kits={kits} />}
+            {tab === 'pdp' && <PDPTab data={pdp} onChange={handlePDP} onImport={() => setImportTarget('pdp')} />}
+            {tab === 'bom' && <BOMTab data={bomPlastique} onChange={handleBOM} onImport={() => setImportTarget('bom')} isAdmin={user.role === 'admin'} />}
+            {tab === 'stock' && <StockTab data={stock} onChange={handleStock} onImport={() => setImportTarget('stock')} title="📦 Stock Plastique" />}
+            {tab === 'stockTeinture' && <StockTab data={stockTeinture} onChange={handleStockTeinture} onImport={() => setImportTarget('stockTeinture')} title="🎨 Stock Teinture" />}
+            {tab === 'besoinSF' && <BesoinSFTab surplus={surplus} />}
+            {tab === 'teinture' && <TeintureTab pdp={pdp} bom={bomPlastique} stock={stock} stockTeinture={stockTeinture} />}
+            {tab === 'surplus' && <SurplusTab mrp={mrp} stock={stock} />}
+            {tab === 'kits' && <KitsTab kits={kits} pdp={pdp} bom={bomPlastique} stock={stock} classeOverrides={classeOverrides} onClasseOverrides={setClasseOverrides} />}
+            {tab === 'correspondance' && (
+              <CorrespondanceTab
+                correspondance={correspondance}
+                onChange={handleCorrespondance}
+                mrp={mrp}
+                bom={bomPlastique}
+                stock={stock}
+                onImport={() => setImportTarget('correspondancePrepare')}
+              />
+            )}
+          </>
+        )}
+
+        {entite === 'METAL' && (
+          <>
+            {tab === 'dashboard' && <MetalDashboard mrp={mrpMetal} stock={stockMetal} />}
+            {tab === 'pdp' && <PDPTab data={pdp} onChange={handlePDP} onImport={() => setImportTarget('pdp')} />}
+            {tab === 'bom' && <BOMTab data={bomMetal} onChange={handleBOM} onImport={() => setImportTarget('bom')} isAdmin={user.role === 'admin'} />}
+            {tab === 'stockMetal' && <StockTab data={stockMetal} onChange={handleStockMetal} onImport={() => setImportTarget('stockMetal')} title="⚙️ Stock Métal" />}
+            {tab === 'surplusMetal' && <SurplusMetalTab mrp={mrpMetal} stock={stockMetal} />}
+          </>
+        )}
+
+        {entite === 'EMBALLAGE' && (
+          <>
+            {tab === 'dashboard' && <EmballageDashboard rows={emballageComputed} />}
+            {tab === 'pdp' && <PDPTab data={pdp} onChange={handlePDP} onImport={() => setImportTarget('pdp')} />}
+            {tab === 'emballage' && <EmballageTab data={emballage} onChange={handleEmballage} onImport={() => setImportTarget('emballage')} />}
+            {tab === 'stock' && <StockTab data={stock} onChange={handleStock} onImport={() => setImportTarget('stock')} title="🏷️ Stock" />}
+            {tab === 'surplusEmballage' && <SurplusEmballageTab data={emballage} />}
+          </>
         )}
       </main>
 
-      <footer className="border-t border-gray-200 bg-white py-3 text-center text-xs text-gray-400">
-        🏭 MRP Semi Fini plastique — Données {isLive ? 'synchronisées sur le Cloud' : 'stockées localement'} • {user.name} • {new Date().toLocaleDateString('fr-FR')}
+      <footer className="border-t border-slate-200 bg-white/80 backdrop-blur py-4 text-center text-xs text-slate-400">
+        MRP · {meta.label} — Données {isLive ? 'synchronisées sur le Cloud' : 'stockées localement'} · {user.name} · {new Date().toLocaleDateString('fr-FR')}
       </footer>
 
       {importTarget && (

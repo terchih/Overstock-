@@ -18,7 +18,6 @@ import type {
   StoredUser,
   User,
 } from '../types';
-import { ADMIN_EMAILS } from '../types';
 import { hashPwd } from './fmt';
 
 export const isLive = isFirebaseLive;
@@ -61,9 +60,11 @@ const fsSaveUser = async (u: StoredUser): Promise<void> => {
   await setDoc(doc(d(), 'users', u.email.toLowerCase()), u);
 };
 
+const SHARED_EMPTY: SharedData = { pdp: [], bom: [], stock: [], stockTeinture: [], stockMetal: [], emballage: [], correspondancePrepare: [] };
+
 const fsLoadShared = async (): Promise<SharedData> => {
-  const empty: SharedData = { pdp: [], bom: [], stock: [], stockTeinture: [], correspondancePrepare: [] };
-  const keys: SharedKey[] = ['pdp', 'bom', 'stock', 'stockTeinture', 'correspondancePrepare'];
+  const empty = SHARED_EMPTY;
+  const keys: SharedKey[] = ['pdp', 'bom', 'stock', 'stockTeinture', 'stockMetal', 'emballage', 'correspondancePrepare'];
   const snaps = await Promise.all(keys.map(k => getDoc(doc(d(), 'shared', k))));
   const data = { ...empty };
   keys.forEach((k, i) => {
@@ -103,10 +104,17 @@ const fsSaveShared = async (key: SharedKey, rows: SharedRows): Promise<void> => 
 const lsLoad = (): SharedData => {
   try {
     const raw = localStorage.getItem(LS_KEY);
-    if (!raw) return { pdp: [], bom: [], stock: [], stockTeinture: [], correspondancePrepare: [] };
-    return JSON.parse(raw) as SharedData;
+    if (!raw) return { pdp: [], bom: [], stock: [], stockTeinture: [], stockMetal: [], emballage: [], correspondancePrepare: [] };
+    // Une session enregistrée avant les entités Métal / Emballage n'a pas ces clés.
+    const parsed = JSON.parse(raw) as Partial<SharedData>;
+    return {
+      ...SHARED_EMPTY,
+      ...parsed,
+      stockMetal: parsed.stockMetal || [],
+      emballage: parsed.emballage || [],
+    };
   } catch {
-    return { pdp: [], bom: [], stock: [], stockTeinture: [], correspondancePrepare: [] };
+    return { pdp: [], bom: [], stock: [], stockTeinture: [], stockMetal: [], emballage: [], correspondancePrepare: [] };
   }
 };
 
@@ -193,7 +201,7 @@ export function subscribeShared(
   onData: (key: SharedKey, rows: unknown[]) => void
 ): () => void {
   if (isLive && db) {
-    const keys: SharedKey[] = ['pdp', 'bom', 'stock', 'stockTeinture', 'correspondancePrepare'];
+    const keys: SharedKey[] = ['pdp', 'bom', 'stock', 'stockTeinture', 'stockMetal', 'emballage', 'correspondancePrepare'];
     const unsubs = keys.map(key =>
       onSnapshot(doc(d(), 'shared', key), snap => {
         const rows = snap.data()?.rows || [];

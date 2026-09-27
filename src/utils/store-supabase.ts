@@ -4,7 +4,7 @@ import {
 } from 'firebase/firestore';
 import { db, isFirebaseLive } from '../firebase';
 import type {
-  SharedData, SharedKey, SharedRows, StoredUser, User, PDPRow, CorrespondanceRow, BOMRow, StockRow,
+  SharedData, SharedKey, SharedRows, StoredUser, User, PDPRow, CorrespondanceRow, BOMRow, StockRow, EmballageRow,
 } from '../types';
 import { hashPwd } from './fmt';
 import { buildCorrespondanceSeed } from './prepare';
@@ -96,7 +96,7 @@ const fromDedicated = async <T,>(
 };
 
 export async function loadSharedData(): Promise<SharedData> {
-  const empty: SharedData = { pdp: [], bom: [], stock: [], stockTeinture: [], correspondancePrepare: [] };
+  const empty: SharedData = { pdp: [], bom: [], stock: [], stockTeinture: [], stockMetal: [], emballage: [], correspondancePrepare: [] };
   if (!db) return empty;
   try {
     const le = await readLegacy();
@@ -104,6 +104,12 @@ export async function loadSharedData(): Promise<SharedData> {
     const pdp = await fromDedicated('pdp', 'pdp', normalizePdp, le);
     const stock = await fromDedicated('stock', 'stock', (r) => r as StockRow[], le);
     const stockTeinture = await fromDedicated('stockTeinture', 'stockTeinture', (r) => r as StockRow[], le);
+    const stockMetal = await fromDedicated('stockMetal', 'stockMetal', (r) => r as StockRow[], le);
+    const emballage = await fromDedicated(
+      'emballage', 'emballage',
+      (r) => (r as EmballageRow[]).map(x => ({ ...x, multiple: x.multiple || 1, cibleMois: x.cibleMois || 2 })),
+      le,
+    );
 
     // BOM (chunké)
     let bom: BOMRow[] = [];
@@ -132,7 +138,7 @@ export async function loadSharedData(): Promise<SharedData> {
       correspondancePrepare = buildCorrespondanceSeed(fieldRows(le, 'correspondance') as CorrespondanceRow[] | undefined ?? []);
     }
 
-    return { pdp, bom, stock, stockTeinture, correspondancePrepare };
+    return { pdp, bom, stock, stockTeinture, stockMetal, emballage, correspondancePrepare };
   } catch (err) {
     console.warn('Firestore loadSharedData failed:', err);
     return empty;
@@ -212,7 +218,7 @@ export async function saveSharedData(key: SharedKey, rows: SharedRows): Promise<
     return;
   }
 
-  if (key === 'pdp' || key === 'stock' || key === 'stockTeinture') {
+  if (key === 'pdp' || key === 'stock' || key === 'stockTeinture' || key === 'stockMetal' || key === 'emballage') {
     markMigrated(key);
     await setDoc(docOf(key), { rows: data });
     return;
@@ -251,6 +257,16 @@ export function subscribeShared(
   unsubs.push(onSnapshot(docOf('stockTeinture'), snap => {
     emitNonEmpty('stockTeinture', snap.exists() ? fieldRows(snap.data() as Record<string, unknown>, 'rows') : []);
   }, e => { console.warn('sub stockTeinture', e); }));
+
+  // Stock métal (entité Métal)
+  unsubs.push(onSnapshot(docOf('stockMetal'), snap => {
+    emitNonEmpty('stockMetal', snap.exists() ? fieldRows(snap.data() as Record<string, unknown>, 'rows') : []);
+  }, e => { console.warn('sub stockMetal', e); }));
+
+  // Emballage (entité Emballage)
+  unsubs.push(onSnapshot(docOf('emballage'), snap => {
+    emitNonEmpty('emballage', snap.exists() ? fieldRows(snap.data() as Record<string, unknown>, 'rows') : []);
+  }, e => { console.warn('sub emballage', e); }));
 
   // BOM (rechargé complet via la métadonnée)
   unsubs.push(onSnapshot(bomMetaDoc(), async snap => {
