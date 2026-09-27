@@ -3,9 +3,9 @@ import type {
   PDPRow, BOMRow, StockRow, EmballageRow,
   SharedKey, SharedRows, User, Tab, Entite, CorrespondanceRow,
 } from './types';
-import { ENTITE_META } from './types';
+import { ENTITE_META, allowedEntitesOf } from './types';
 import {
-  isLive, getSession, clearSession,
+  isLive, getSession, saveSession, clearSession, getUsers, toPublicUser,
   seedDefaultUsers, loadSharedData, saveSharedData, subscribeShared, backupBom,
 } from './utils/store-supabase';
 import { computeSurplus, computeKits } from './utils/calc';
@@ -31,6 +31,7 @@ import KitsTab from './components/tabs/KitsTab';
 import DashboardTab from './components/tabs/DashboardTab';
 import TeintureTab from './components/tabs/TeintureTab';
 import CorrespondanceTab from './components/tabs/CorrespondanceTab';
+import AccesTab from './components/tabs/AccesTab';
 
 const ENTITE_KEY = 'mrp_entite_v1';
 
@@ -66,7 +67,19 @@ export default function App() {
       await seedDefaultUsers();
       const u = getSession();
       if (u) {
-        setUser(u);
+        // La session est revalidée contre Firestore : un changement de rôle ou
+        // d'entités autorisé par l'admin prend effet dès cette connexion.
+        let fresh = u;
+        try {
+          const rec = (await getUsers()).find(x => x.email.toLowerCase() === u.email.toLowerCase());
+          if (rec) {
+            fresh = toPublicUser(rec);
+            saveSession(fresh);
+          }
+        } catch (err) {
+          console.warn('Revalidation de session impossible:', err);
+        }
+        setUser(fresh);
         await restoreData();
         // L'entité mémorisée sert uniquement à surligner la tuile :
         // le lanceur doit TOUJOURS s'afficher après connexion.
@@ -119,7 +132,25 @@ export default function App() {
     await restoreData();
   };
 
+  // Entités autorisées pour l'utilisateur connecté (règle définie par l'admin).
+  const allowed = useMemo(() => allowedEntitesOf(user), [user]);
+  const isAdmin = user?.role === 'admin';
+
+  // Une entité retirée des droits doit fermer l'écran de travail.
+  useEffect(() => {
+    if (entite && !allowed.includes(entite)) {
+      setEntite(null);
+      setTab('dashboard');
+    }
+  }, [entite, allowed]);
+
+  // L'onglet « Accès » est réservé aux administrateurs.
+  useEffect(() => {
+    if (tab === 'acces' && !isAdmin) setTab('dashboard');
+  }, [tab, isAdmin]);
+
   const selectEntite = (e: Entite) => {
+    if (!allowed.includes(e)) return;
     setEntite(e);
     setLastEntite(e);
     setTab('dashboard');
@@ -127,6 +158,7 @@ export default function App() {
   };
 
   const changeEntite = (e: Entite) => {
+    if (!allowed.includes(e)) return;
     setEntite(e);
     setLastEntite(e);
     setTab('dashboard');
@@ -273,6 +305,7 @@ export default function App() {
         onLogout={logout}
         counts={entiteCounts}
         isLive={isLive}
+        allowed={allowed}
       />
     );
   }
@@ -351,7 +384,7 @@ export default function App() {
               title="Changer d'entité"
               className="hidden sm:block px-2.5 py-1.5 bg-white/5 hover:bg-white/15 text-white text-xs font-semibold rounded-xl border border-white/10 focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer transition-colors"
             >
-              {(['METAL', 'PLASTIQUE', 'EMBALLAGE'] as Entite[]).map(e => (
+              {allowed.map(e => (
                 <option key={e} value={e} className="bg-slate-900">
                   {ENTITE_META[e].label}
                 </option>
@@ -412,6 +445,19 @@ export default function App() {
               )}
             </button>
           ))}
+          {isAdmin && (
+            <button
+              onClick={() => setTab('acces')}
+              className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-sm font-medium whitespace-nowrap transition-all ${
+                tab === 'acces'
+                  ? 'bg-amber-500 text-white shadow-md shadow-amber-500/30'
+                  : 'text-amber-700 hover:bg-amber-50'
+              }`}
+              title="Gérer les entités visibles par chaque utilisateur"
+            >
+              🔐 Accès
+            </button>
+          )}
         </div>
       </nav>
 
@@ -459,6 +505,9 @@ export default function App() {
             {tab === 'surplusEmballage' && <SurplusEmballageTab data={emballage} />}
           </>
         )}
+
+        {/* Gestion des accès : hors entités, visible uniquement par un admin. */}
+        {tab === 'acces' && isAdmin && <AccesTab me={user} />}
       </main>
 
       <footer className="border-t border-slate-200 bg-white/80 backdrop-blur py-4 text-center text-xs text-slate-400">

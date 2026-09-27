@@ -9,6 +9,13 @@ export interface User {
   name: string;
   createdAt: string;
   role: Role;
+  /**
+   * Entités ERP visibles par cet utilisateur.
+   * - `undefined` (absent)  → toutes les entités (comportement par défaut).
+   * - `[]`                   → aucune entité.
+   * - sinon                  → la liste exacte.
+   */
+  entites?: Entite[];
 }
 
 export interface StoredUser extends User {
@@ -42,6 +49,16 @@ export type BOMType =
 export type Entite = 'PLASTIQUE' | 'METAL' | 'EMBALLAGE';
 
 export const ENTITES: Entite[] = ['PLASTIQUE', 'METAL', 'EMBALLAGE'];
+
+/**
+ * Entités visibles par un utilisateur.
+ * Règle absente → toutes les entités. Tableau vide → aucune.
+ * Les valeurs inconnues sont ignorées, l'ordre d'affichage est normalisé.
+ */
+export const allowedEntitesOf = (u: { entites?: Entite[] } | null | undefined): Entite[] => {
+  if (!u || !Array.isArray(u.entites)) return ENTITES;
+  return ENTITES.filter(e => u.entites!.includes(e));
+};
 
 export interface EntiteMeta {
   id: Entite;
@@ -218,7 +235,8 @@ export type Tab =
   | 'surplusMetal'
   | 'surplusEmballage'
   | 'kits'
-  | 'correspondance';
+  | 'correspondance'
+  | 'acces';
 
 // ── Table CORRESPONDANCE_PREPARE (SP ↔ SFPP, maintenue par l'utilisateur) ──
 

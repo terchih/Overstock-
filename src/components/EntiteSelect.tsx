@@ -7,6 +7,8 @@ interface Props {
   onLogout: () => void;
   counts: Record<Entite, number>;
   isLive: boolean;
+  /** Entités autorisées pour cet utilisateur (décidé par l'administrateur). */
+  allowed: Entite[];
 }
 
 /* ── Géométrie ────────────────────────────────────────────────────────────
@@ -30,22 +32,21 @@ const len = (s: Seg[]) => s.reduce((n, x) => n + x.t.length, 0);
 const at = (s: Seg[], w: number): Seg[] => (len(s) >= w ? s : [...s, seg(' '.repeat(w - len(s)))]);
 
 const C = {
-  frame: 'text-slate-600',
-  rule: 'text-slate-700',
-  ruleTop: 'text-cyan-500/40',
-  title: 'text-cyan-200 font-bold',
-  date: 'text-amber-300',
-  sect: 'text-cyan-300 font-bold',
+  frame: 'text-slate-400',
+  rule: 'text-slate-300',
+  title: 'text-slate-900 font-bold',
+  date: 'text-slate-500',
+  sect: 'text-slate-700 font-bold',
   hint: 'text-slate-500',
-  dim: 'text-slate-400',
-  ok: 'text-emerald-400',
-  warn: 'text-amber-400',
-  user: 'text-violet-300',
-  out: 'text-rose-400',
+  dim: 'text-slate-500',
+  ok: 'text-emerald-600',
+  warn: 'text-amber-600',
+  user: 'text-indigo-600 font-bold',
+  out: 'text-rose-600 font-bold',
 };
 
 const row = (s: Seg[]) => [seg('│', C.frame), ...at(s, W), seg('│', C.frame)];
-const ruleTop = () => sgs('┌' + '─'.repeat(W) + '┐', C.ruleTop);
+const ruleTop = () => sgs('┌' + '─'.repeat(W) + '┐', C.rule);
 const ruleMid = () => sgs('├' + '─'.repeat(W) + '┤', C.rule);
 const ruleBot = () => sgs('└' + '─'.repeat(W) + '┘', C.rule);
 
@@ -56,9 +57,31 @@ const boxMid = (w: number, s: Seg[], c: string) => [seg('│', c), ...at(s, w), 
 const ind = (s: Seg[]) => [seg(' '.repeat(IND)), ...s];
 const gap = () => seg(' '.repeat(GAP));
 
-/* Deux blocs opposés sur une même ligne (1 espace de marge à droite). */
-const fit2 = (l: Seg[], r: Seg[]): Seg[] =>
-  [...l, seg(' '.repeat(Math.max(1, W - len(l) - len(r) - 1))), ...r, seg(' ')];
+/* Tronque une suite de segments à `n` caractères visibles. */
+const truncSegs = (s: Seg[], n: number): Seg[] => {
+  if (len(s) <= n) return s;
+  const out: Seg[] = [];
+  let left = n;
+  for (const x of s) {
+    if (left <= 0) break;
+    const take = Math.min(x.t.length, left);
+    out.push({ t: x.t.slice(0, take), c: x.c });
+    left -= take;
+  }
+  return out;
+};
+
+/* Deux blocs opposés sur une même ligne : 1 espace de garde à gauche du bloc
+   droit, 1 espace avant la bordure droite. Le bloc droit est tronqué si le nom
+   d'utilisateur est trop long (donnée saisie librement). */
+const fit2 = (l: Seg[], r: Seg[]): Seg[] => {
+  const budget = W - len(l) - 2;
+  if (len(r) <= budget) {
+    return [...l, seg(' '.repeat(Math.max(1, W - len(l) - len(r) - 1))), ...r, seg(' ')];
+  }
+  const cut = truncSegs(r, budget);
+  return [...l, seg(' '), ...cut, seg(' '.repeat(W - len(l) - 1 - len(cut)))];
+};
 
 interface Tone {
   border: string;
@@ -66,37 +89,47 @@ interface Tone {
   sub: string;
   count: string;
   hover: string;
-  glow: string;
+  locked: boolean;
 }
 
 const TONE: Record<Entite, Tone> = {
   METAL: {
-    border: 'text-sky-500/60',
-    name: 'text-sky-200 font-bold',
-    sub: 'text-sky-400/80',
-    count: 'text-sky-300 font-bold',
-    hover: 'hover:bg-sky-400/10 focus-visible:bg-sky-400/10 focus-visible:outline-sky-400',
-    glow: 'rgba(56,189,248,0.55)',
+    border: 'text-sky-400',
+    name: 'text-sky-700 font-bold',
+    sub: 'text-sky-600',
+    count: 'text-sky-700 font-bold',
+    hover: 'hover:bg-sky-100 focus-visible:bg-sky-100 focus-visible:outline-sky-500',
+    locked: false,
   },
   PLASTIQUE: {
-    border: 'text-emerald-500/60',
-    name: 'text-emerald-200 font-bold',
-    sub: 'text-emerald-400/80',
-    count: 'text-emerald-300 font-bold',
-    hover: 'hover:bg-emerald-400/10 focus-visible:bg-emerald-400/10 focus-visible:outline-emerald-400',
-    glow: 'rgba(16,185,129,0.5)',
+    border: 'text-emerald-400',
+    name: 'text-emerald-700 font-bold',
+    sub: 'text-emerald-600',
+    count: 'text-emerald-700 font-bold',
+    hover: 'hover:bg-emerald-100 focus-visible:bg-emerald-100 focus-visible:outline-emerald-500',
+    locked: false,
   },
   EMBALLAGE: {
-    border: 'text-amber-500/60',
-    name: 'text-amber-200 font-bold',
-    sub: 'text-amber-400/80',
-    count: 'text-amber-300 font-bold',
-    hover: 'hover:bg-amber-400/10 focus-visible:bg-amber-400/10 focus-visible:outline-amber-400',
-    glow: 'rgba(245,158,11,0.5)',
+    border: 'text-amber-400',
+    name: 'text-amber-700 font-bold',
+    sub: 'text-amber-600',
+    count: 'text-amber-700 font-bold',
+    hover: 'hover:bg-amber-100 focus-visible:bg-amber-100 focus-visible:outline-amber-500',
+    locked: false,
   },
 };
 
-export default function EntiteSelect({ user, lastEntite, onSelect, onLogout, counts, isLive }: Props) {
+/** Rendu d'une entité non autorisée : visible mais non cliquable. */
+const LOCKED_TONE: Tone = {
+  border: 'text-slate-300',
+  name: 'text-slate-400 font-bold',
+  sub: 'text-slate-300',
+  count: 'text-slate-400 font-bold',
+  hover: '',
+  locked: true,
+};
+
+export default function EntiteSelect({ user, lastEntite, onSelect, onLogout, counts, isLive, allowed }: Props) {
   const d = new Date();
   const dateStr = `${String(d.getDate()).padStart(2, '0')} ${MONTHS[d.getMonth()]} ${String(d.getFullYear()).slice(2)}`;
 
@@ -109,12 +142,15 @@ export default function EntiteSelect({ user, lastEntite, onSelect, onLogout, cou
   L.push(ruleMid());
   L.push(row([]));
   L.push(row(sgs('  MATERIAL STREAMS', C.sect)));
-  L.push(row(sgs('  Select a planning environment', C.hint)));
+  L.push(row(allowed.length === 0
+    ? sgs('  *** AUCUNE ENTITÉ AUTORISÉE — CONTACTEZ UN ADMIN', 'text-rose-600 font-bold')
+    : sgs('  Select a planning environment', C.hint)));
   L.push(row([]));
 
   /* ── Cartes 01 / 02 ── */
-  const TM = TONE.METAL;
-  const TP = TONE.PLASTIQUE;
+  const toneOf = (id: Entite): Tone => (allowed.includes(id) ? TONE[id] : LOCKED_TONE);
+  const TM = toneOf('METAL');
+  const TP = toneOf('PLASTIQUE');
   const smallTop = L.length;
   const marker = (id: Entite) => (lastEntite === id ? '▸' : ' ');
 
@@ -139,29 +175,37 @@ export default function EntiteSelect({ user, lastEntite, onSelect, onLogout, cou
   ])));
   L.push(row(ind([...boxMid(SMALL_W, [], TM.border), gap(), ...boxMid(SMALL_W, [], TP.border)])));
   L.push(row(ind([
-    ...boxMid(SMALL_W, [seg(` ${counts.METAL}`, TM.count), seg(' REF.', C.dim), seg('  →', TM.sub)], TM.border), gap(),
-    ...boxMid(SMALL_W, [seg(` ${counts.PLASTIQUE}`, TP.count), seg(' REF.', C.dim), seg('  →', TP.sub)], TP.border),
+    ...boxMid(SMALL_W, TM.locked
+      ? [seg(' ···', TM.count)]
+      : [seg(` ${counts.METAL}`, TM.count), seg(' REF.', C.dim), seg('  →', TM.sub)], TM.border), gap(),
+    ...boxMid(SMALL_W, TP.locked
+      ? [seg(' ···', TP.count)]
+      : [seg(` ${counts.PLASTIQUE}`, TP.count), seg(' REF.', C.dim), seg('  →', TP.sub)], TP.border),
   ])));
   L.push(row(ind([...boxBot(SMALL_W, TM.border), gap(), ...boxBot(SMALL_W, TP.border)])));
 
-  zones.push({ id: 'METAL', top: smallTop, left: IND, w: SMALL_W, h: L.length - smallTop, tone: TM.hover });
-  zones.push({ id: 'PLASTIQUE', top: smallTop, left: IND + SMALL_W + GAP, w: SMALL_W, h: L.length - smallTop, tone: TP.hover });
+  if (!TM.locked) zones.push({ id: 'METAL', top: smallTop, left: IND, w: SMALL_W, h: L.length - smallTop, tone: TM.hover });
+  if (!TP.locked) zones.push({ id: 'PLASTIQUE', top: smallTop, left: IND + SMALL_W + GAP, w: SMALL_W, h: L.length - smallTop, tone: TP.hover });
 
   L.push(row([]));
 
   /* ── Carte 03 ── */
-  const TE = TONE.EMBALLAGE;
+  const TE = toneOf('EMBALLAGE');
   const wideTop = L.length;
 
   L.push(row(ind([...boxTop(WIDE_W, TE.border)])));
   L.push(row(ind([...boxMid(WIDE_W, [seg(` ${marker('EMBALLAGE')}`, TE.count), seg('03  /  EMBALLAGE', TE.name)], TE.border)])));
   L.push(row(ind([...boxMid(WIDE_W, [], TE.border)])));
-  L.push(row(ind([...boxMid(WIDE_W, [seg(' PAR SOCIÉTÉ · NIVEAU CIBLE', TE.sub), seg('  →', TE.count)], TE.border)])));
+  L.push(row(ind([...boxMid(WIDE_W, TE.locked
+    ? [seg(' ENTITÉ NON AUTORISÉ POUR VOTRE COMPTE', TE.sub)]
+    : [seg(' PAR SOCIÉTÉ · NIVEAU CIBLE', TE.sub), seg('  →', TE.count)], TE.border)])));
   L.push(row(ind([...boxMid(WIDE_W, [], TE.border)])));
-  L.push(row(ind([...boxMid(WIDE_W, [seg(` ${counts.EMBALLAGE}`, TE.count), seg(' REFERENCES', C.dim)], TE.border)])));
+  L.push(row(ind([...boxMid(WIDE_W, TE.locked
+    ? [seg(' ···', TE.count)]
+    : [seg(` ${counts.EMBALLAGE}`, TE.count), seg(' REFERENCES', C.dim)], TE.border)])));
   L.push(row(ind([...boxBot(WIDE_W, TE.border)])));
 
-  zones.push({ id: 'EMBALLAGE', top: wideTop, left: IND, w: WIDE_W, h: L.length - wideTop, tone: TE.hover });
+  if (!TE.locked) zones.push({ id: 'EMBALLAGE', top: wideTop, left: IND, w: WIDE_W, h: L.length - wideTop, tone: TE.hover });
 
   /* ── Pied ── */
   L.push(row([]));
@@ -169,61 +213,46 @@ export default function EntiteSelect({ user, lastEntite, onSelect, onLogout, cou
   L.push(row(fit2(sgs('  ● MRP READY', C.ok), sgs(`● ${user.name.toUpperCase()}`, C.user))));
 
   const logoutTop = L.length;
-  L.push(row([seg('  SESSION', C.hint), seg(' '.repeat(10)), seg('[ SIGN OUT ]', `${C.out} font-bold`)]));
+  L.push(row([seg('  SESSION', C.hint), seg(' '.repeat(10)), seg('[ SIGN OUT ]', C.out)]));
 
   L.push(ruleBot());
-  zones.push({ id: 'LOGOUT', top: logoutTop, left: 19, w: 12, h: 1, tone: 'hover:bg-rose-500/15 focus-visible:bg-rose-500/15 focus-visible:outline-rose-400' });
+  zones.push({ id: 'LOGOUT', top: logoutTop, left: 19, w: 12, h: 1, tone: 'hover:bg-rose-100 focus-visible:bg-rose-100 focus-visible:outline-rose-500' });
 
   return (
-    <div className="relative min-h-screen overflow-hidden bg-[#080d14] font-mono flex flex-col items-center justify-center p-4 sm:p-8">
-      {/* Halos de couleur */}
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-0"
-        style={{
-          background:
-            'radial-gradient(55% 45% at 18% 12%, rgba(56,189,248,0.16), transparent 65%),' +
-            'radial-gradient(50% 42% at 82% 22%, rgba(16,185,129,0.14), transparent 65%),' +
-            'radial-gradient(60% 50% at 50% 92%, rgba(245,158,11,0.14), transparent 65%)',
-        }}
-      />
+    <div className="relative min-h-screen bg-slate-100 font-mono flex flex-col items-center justify-center p-4 sm:p-8">
+      <div className="relative w-full max-w-3xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        {/* Filet de couleur : une teinte par entité */}
+        <div aria-hidden className="h-1 w-full bg-gradient-to-r from-sky-500 via-emerald-500 to-amber-500" />
 
-      <div className="relative rounded-xl border border-slate-700/70 bg-slate-900/40 p-4 sm:p-6 shadow-[0_0_70px_-20px_rgba(56,189,248,0.45)] backdrop-blur-sm">
-        {/* La taille de police est sur ce wrapper : les zones cliquables
-            utilisent l'unité `ch` et doivent partager les métriques du <pre>. */}
-        <div className="relative inline-block font-mono text-[12px] sm:text-[13px] leading-[18px]">
-          <pre className="m-0 whitespace-pre" style={{ lineHeight: `${LINE_H}px` }}>
-            {L.map((line, i) => (
-              <span key={i} className="block">
-                {line.map((s, j) => (s.c ? <span key={j} className={s.c}>{s.t}</span> : s.t))}
-              </span>
+        <div className="px-4 py-6 sm:px-8 sm:py-8 flex justify-center">
+          {/* La taille de police est sur ce wrapper : les zones cliquables
+              utilisent l'unité `ch` et doivent partager les métriques du <pre>. */}
+          <div className="relative inline-block font-mono text-[12px] sm:text-[13px] leading-[18px]">
+            <pre className="m-0 whitespace-pre" style={{ lineHeight: `${LINE_H}px` }}>
+              {L.map((line, i) => (
+                <span key={i} className="block">
+                  {line.map((s, j) => (s.c ? <span key={j} className={s.c}>{s.t}</span> : s.t))}
+                </span>
+              ))}
+            </pre>
+
+            {zones.map(z => (
+              <button
+                key={z.id}
+                onClick={() => (z.id === 'LOGOUT' ? onLogout() : onSelect(z.id as Entite))}
+                title={z.id === 'LOGOUT' ? 'Se déconnecter' : `Ouvrir ${z.id}`}
+                className={`absolute rounded-sm transition-colors ${z.tone} focus-visible:outline focus-visible:outline-1`}
+                style={{
+                  left: `${z.left}ch`,
+                  width: `${z.w}ch`,
+                  top: `${z.top * LINE_H}px`,
+                  height: `${z.h * LINE_H}px`,
+                }}
+              />
             ))}
-          </pre>
-
-          {zones.map(z => (
-            <button
-              key={z.id}
-              onClick={() => (z.id === 'LOGOUT' ? onLogout() : onSelect(z.id as Entite))}
-              title={z.id === 'LOGOUT' ? 'Se déconnecter' : `Ouvrir ${z.id}`}
-              className={`absolute rounded-sm transition-colors ${z.tone} focus-visible:outline focus-visible:outline-1`}
-              style={{
-                left: `${z.left}ch`,
-                width: `${z.w}ch`,
-                top: `${z.top * LINE_H}px`,
-                height: `${z.h * LINE_H}px`,
-              }}
-            />
-          ))}
+          </div>
         </div>
       </div>
-
-      <div className="relative mt-6 flex items-center gap-2 text-[10px] tracking-widest">
-        <span className="h-1.5 w-1.5 rounded-full bg-cyan-400" />
-        <span className="text-slate-500">SELECT AN ENVIRONMENT TO BEGIN PLANNING</span>
-      </div>
-
-      {/* Lueur d'accent par entité, sous le panneau */}
-      <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-40" style={{ background: `linear-gradient(to top, ${TONE.EMBALLAGE.glow}00, transparent)` }} />
     </div>
   );
 }

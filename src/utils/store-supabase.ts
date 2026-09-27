@@ -4,8 +4,10 @@ import {
 } from 'firebase/firestore';
 import { db, isFirebaseLive } from '../firebase';
 import type {
-  SharedData, SharedKey, SharedRows, StoredUser, User, PDPRow, CorrespondanceRow, BOMRow, StockRow, EmballageRow,
+  SharedData, SharedKey, SharedRows, StoredUser, User, Role, Entite,
+  PDPRow, CorrespondanceRow, BOMRow, StockRow, EmballageRow,
 } from '../types';
+import { ENTITES } from '../types';
 import { hashPwd } from './fmt';
 import { buildCorrespondanceSeed } from './prepare';
 
@@ -293,17 +295,41 @@ export function subscribeShared(
 
 // ── Users (Firestore) ──────────────────────────────────────────
 
+/**
+ * Assainit un enregistrement utilisateur venu de Firestore.
+ * Les documents écrits avant la gestion des accès n'ont ni `role` valide
+ * ni `entites` : on applique les valeurs par défaut sans les persistre.
+ */
+const normalizeUser = (raw: unknown): StoredUser | null => {
+  const u = raw as Partial<StoredUser> | null;
+  if (!u || typeof u.email !== 'string' || !u.email) return null;
+  const out: StoredUser = {
+    id: u.id || u.email.toLowerCase(),
+    email: u.email,
+    name: u.name || u.email.split('@')[0],
+    createdAt: u.createdAt || new Date().toISOString(),
+    role: u.role === 'admin' ? 'admin' : 'user',
+    passwordHash: u.passwordHash || '',
+  };
+  if (Array.isArray(u.entites)) {
+    const clean = ENTITES.filter(e => (u.entites as Entite[]).includes(e));
+    // Les 3 cochées = règle par défaut : on n'écrit rien (données plus propres).
+    if (clean.length !== ENTITES.length) out.entites = clean;
+  }
+  return out;
+};
+
 export async function getUsers(): Promise<StoredUser[]> {
   if (!db) return [];
   try {
     const snap = await getDoc(doc(db, 'users', 'list'));
     if (!snap.exists()) return [];
-    return (snap.data().items ?? []) as StoredUser[];
+    const items = (snap.data().items ?? []) as unknown[];
+    return items.map(normalizeUser).filter((u): u is StoredUser => u !== null);
   } catch { return []; }
 }
 
 export async function saveUser(u: StoredUser): Promise<void> {
-  u.role = 'admin';
   const users = await getUsers();
   const idx = users.findIndex(x => x.email.toLowerCase() === u.email.toLowerCase());
   if (idx >= 0) users[idx] = u;
@@ -311,6 +337,32 @@ export async function saveUser(u: StoredUser): Promise<void> {
   if (db) {
     await setDoc(doc(db, 'users', 'list'), { items: users });
   }
+}
+
+/** Applique une mutation à un utilisateur puis réécrit la liste. */
+const patchUser = async (email: string, patch: Partial<StoredUser>): Promise<void> => {
+  const users = await getUsers();
+  const idx = users.findIndex(x => x.email.toLowerCase() === email.toLowerCase());
+  if (idx < 0) throw new Error(`Utilisateur introuvable : ${email}`);
+  users[idx] = { ...users[idx], ...patch };
+  if (db) await setDoc(doc(db, 'users', 'list'), { items: users });
+};
+
+/**
+ * Restreint (ou libère) les entités visibles par un utilisateur.
+ * On retire le champ `entites` quand les 3 sont accordées (= défaut « tout »).
+ */
+export async function updateUserEntites(email: string, entites: Entite[]): Promise<void> {
+  const clean = ENTITES.filter(e => entites.includes(e));
+  const users = await getUsers();
+  const cur = users.find(x => x.email.toLowerCase() === email.toLowerCase());
+  if (!cur) throw new Error(`Utilisateur introuvable : ${email}`);
+  const next: Partial<StoredUser> = clean.length === ENTITES.length ? {} : { entites: clean };
+  await patchUser(email, next);
+}
+
+export async function updateUserRole(email: string, role: Role): Promise<void> {
+  await patchUser(email, { role });
 }
 
 export async function seedDefaultUsers(): Promise<void> {
@@ -347,3 +399,13 @@ export function saveSession(u: User): void {
 export function clearSession(): void {
   localStorage.removeItem(LS_SESSION);
 }
+
+/** Reconstruit un `User` public depuis un enregistrement Firestore. */
+export const toPublicUser = (u: StoredUser): User => ({
+  id: u.id,
+  email: u.email,
+  name: u.name,
+  createdAt: u.createdAt,
+  role: u.role,
+  ...(u.entites ? { entites: u.entites } : {}),
+});

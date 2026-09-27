@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { User, StoredUser } from '../types';
 import { hashPwd, verifyPwd, uid } from '../utils/fmt';
-import { getUsers, saveUser, saveSession } from '../utils/store-supabase';
+import { getUsers, saveUser, saveSession, toPublicUser } from '../utils/store-supabase';
 
 interface Props {
   onAuth: (u: User) => void;
@@ -26,24 +26,18 @@ export default function AuthPage({ onAuth }: Props) {
         u => u.email.toLowerCase() === email.toLowerCase() && verifyPwd(pwd, u.passwordHash)
       );
       if (found) {
-        // Traiter tous les utilisateurs comme administrateurs
-        const role: User['role'] = 'admin';
-        const u: User = {
-          id: found.id,
-          email: found.email,
-          name: found.name,
-          createdAt: found.createdAt,
-          role,
-        };
+        // Le rôle et les entités autorisées viennent de Firestore, jamais d'un
+        // hard-code : c'est l'administrateur qui les définit (onglet « Accès »).
+        const u = toPublicUser(found);
         saveSession(u);
         onAuth(u);
       } else {
         setErr('Email ou mot de passe incorrect');
       }
     } catch (error: any) {
-  console.error('Auth error:', error);
-  setErr(`${error?.message || 'Erreur inconnue'}`);
-}
+      console.error('Auth error:', error);
+      setErr(`${error?.message || 'Erreur inconnue'}`);
+    }
     setLoading(false);
   };
 
@@ -62,8 +56,9 @@ export default function AuthPage({ onAuth }: Props) {
         setLoading(false);
         return;
       }
-      // Tous les utilisateurs créés deviennent administrateurs
-      const role: User['role'] = 'admin';
+      // Un compte créé depuis l'écran public n'est jamais administrateur :
+      // c'est l'admin qui l'est ensuite, via l'onglet « Accès ».
+      const role: User['role'] = 'user';
       const nu: StoredUser = {
         id: uid(),
         email,
@@ -73,14 +68,13 @@ export default function AuthPage({ onAuth }: Props) {
         role,
       };
       await saveUser(nu);
-      const u: User = { id: nu.id, email: nu.email, name: nu.name, createdAt: nu.createdAt, role };
+      const u = toPublicUser(nu);
       saveSession(u);
       onAuth(u);
     } catch (error: any) {
-  console.error('Firestore error:', error);
-
-  setErr(`${error.code}: ${error.message}`);
-}
+      console.error('Firestore error:', error);
+      setErr(`${error.code}: ${error.message}`);
+    }
     setLoading(false);
   };
 
