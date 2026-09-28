@@ -1,11 +1,11 @@
 // ─────────────────────────────────────────────────────────────────────
 // EMBALLAGE — réapprovisionnement par société
 //   Reprise structurée de la méthode Excel « niveau cible » :
-//     Consommation 2 mois = Conso mensuelle × 2
+//     Consommation 2 mois = Conso mensuelle × Cible (2 mois par défaut)
 //     Couverture          = Stock actuel / Conso mensuelle
 //     Couverture + cmde   = (Stock actuel + À recevoir) / Conso mensuelle
 //     Qté à commander     = (Conso mensuelle × Cible mois) − (Stock + À recevoir)
-//     Qté finale          = arrondi au conditionnement, mini MOQ
+//     Qté finale          = arrondi au conditionnement de max(écart, MOQ)
 //     État                = Qté > 0 ? LANCER COMMANDE : STOCK NORMAL
 //   Les « articles à recevoir » ne doivent contenir que des commandes
 //   confirmées : c'est ce qui évite le double réapprovisionnement.
@@ -44,8 +44,10 @@ export const computeEmballage = (rows: EmballageRow[]): EmballageComputed[] =>
 
     // Position de stock = disponible + commandes confirmées
     const qteCommander = Math.max(0, (conso * cibleMois) - (stock + aRecevoir));
-    // Arrondi au conditionnement + respect du minimum de commande
-    const qteFinale = qteCommander > 0 ? Math.max(moq, arrondiMultiple(qteCommander, multiple)) : 0;
+    // Le plafond MOQ est appliqué AVANT l'arrondi, sinon la quantité finale
+    // peut être exactement le MOQ et ne plus être un multiple du conditionnement
+    // (ex. MOQ 25, conditionnement 6 → 25 au lieu de 30).
+    const qteFinale = qteCommander > 0 ? arrondiMultiple(Math.max(qteCommander, moq), multiple) : 0;
 
     let etat: EmballageEtat;
     if (conso <= 0) etat = 'SANS_CONSO';
