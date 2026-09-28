@@ -8,7 +8,7 @@ import type {
   PDPRow, CorrespondanceRow, BOMRow, StockRow, EmballageRow,
 } from '../types';
 import { ENTITES } from '../types';
-import { hashPwd } from './fmt';
+import { uid } from './fmt';
 import { buildCorrespondanceSeed } from './prepare';
 
 export const isLive = isFirebaseLive;
@@ -297,8 +297,12 @@ export function subscribeShared(
 
 /**
  * Assainit un enregistrement utilisateur venu de Firestore.
- * Les documents écrits avant la gestion des accès n'ont ni `role` valide
- * ni `entites` : on applique les valeurs par défaut sans les persistre.
+ * Les documents écrits avant la migration n'ont ni `role` valide ni `entites` :
+ * on applique les valeurs par défaut sans les persistre.
+ *
+ * L'objet est reconstruit champ par champ (jamais spreadé) : les anciens
+ * `passwordHash` hérités de l'authentification maison sont donc **supprimés**
+ * à la lecture, puis effacés de Firestore au prochain écrit.
  */
 const normalizeUser = (raw: unknown): StoredUser | null => {
   const u = raw as Partial<StoredUser> | null;
@@ -309,7 +313,6 @@ const normalizeUser = (raw: unknown): StoredUser | null => {
     name: u.name || u.email.split('@')[0],
     createdAt: u.createdAt || new Date().toISOString(),
     role: u.role === 'admin' ? 'admin' : 'user',
-    passwordHash: u.passwordHash || '',
   };
   if (Array.isArray(u.entites)) {
     const clean = ENTITES.filter(e => (u.entites as Entite[]).includes(e));
@@ -319,33 +322,37 @@ const normalizeUser = (raw: unknown): StoredUser | null => {
   return out;
 };
 
+/** Lecture stricte : propage l'erreur, jamais de liste vide silencieuse. */
+const readUsers = async (): Promise<StoredUser[]> => {
+  if (!db) throw new Error('Firestore non initialisé');
+  const snap = await getDoc(doc(db, 'users', 'list'));
+  if (!snap.exists()) return [];
+  const items = (snap.data().items ?? []) as unknown[];
+  return items.map(normalizeUser).filter((u): u is StoredUser => u !== null);
+};
+
+/** Lecture tolérante (affichage) : renvoie [] si la lecture échoue. */
 export async function getUsers(): Promise<StoredUser[]> {
-  if (!db) return [];
-  try {
-    const snap = await getDoc(doc(db, 'users', 'list'));
-    if (!snap.exists()) return [];
-    const items = (snap.data().items ?? []) as unknown[];
-    return items.map(normalizeUser).filter((u): u is StoredUser => u !== null);
-  } catch { return []; }
+  try { return await readUsers(); } catch { return []; }
 }
 
 export async function saveUser(u: StoredUser): Promise<void> {
-  const users = await getUsers();
+  // Lecture stricte : une erreur transitoire doit faire échouer l'écriture,
+  // pas réécrire la liste avec un seul utilisateur (perte des rôles).
+  const users = await readUsers();
   const idx = users.findIndex(x => x.email.toLowerCase() === u.email.toLowerCase());
   if (idx >= 0) users[idx] = u;
   else users.push(u);
-  if (db) {
-    await setDoc(doc(db, 'users', 'list'), { items: users });
-  }
+  await setDoc(doc(db!, 'users', 'list'), { items: users });
 }
 
 /** Applique une mutation à un utilisateur puis réécrit la liste. */
 const patchUser = async (email: string, patch: Partial<StoredUser>): Promise<void> => {
-  const users = await getUsers();
+  const users = await readUsers();
   const idx = users.findIndex(x => x.email.toLowerCase() === email.toLowerCase());
   if (idx < 0) throw new Error(`Utilisateur introuvable : ${email}`);
   users[idx] = { ...users[idx], ...patch };
-  if (db) await setDoc(doc(db, 'users', 'list'), { items: users });
+  await setDoc(doc(db!, 'users', 'list'), { items: users });
 };
 
 /**
@@ -354,9 +361,6 @@ const patchUser = async (email: string, patch: Partial<StoredUser>): Promise<voi
  */
 export async function updateUserEntites(email: string, entites: Entite[]): Promise<void> {
   const clean = ENTITES.filter(e => entites.includes(e));
-  const users = await getUsers();
-  const cur = users.find(x => x.email.toLowerCase() === email.toLowerCase());
-  if (!cur) throw new Error(`Utilisateur introuvable : ${email}`);
   const next: Partial<StoredUser> = clean.length === ENTITES.length ? {} : { entites: clean };
   await patchUser(email, next);
 }
@@ -365,32 +369,41 @@ export async function updateUserRole(email: string, role: Role): Promise<void> {
   await patchUser(email, { role });
 }
 
-export async function seedDefaultUsers(): Promise<void> {
-  const users = await getUsers();
-  if (users.length > 0) return;
-
-  const defaultAdmin: StoredUser = {
-    id: 'admin-1', email: 'admin@mrp.com', name: 'Admin',
-    passwordHash: hashPwd('admin123'), createdAt: new Date().toISOString(), role: 'admin',
-  };
-  const defaultUser: StoredUser = {
-    id: 'user-1', email: 'user@mrp.com', name: 'User',
-    passwordHash: hashPwd('user123'), createdAt: new Date().toISOString(), role: 'user',
-  };
-
-  await saveUser(defaultAdmin);
-  await saveUser(defaultUser);
-}
-
-// ── Session (localStorage — per device) ────────────────────────
-
-export function getSession(): User | null {
+/**
+ * Pont entre Firebase Auth (identité) et Firestore (profil).
+ *
+ * Firebase Auth dit SI l'utilisateur est connecté ; ce document dit QUEL rôle
+ * et quelles entités il a. Si le profil n'existe pas encore — compte créé
+ * directement dans la console Firebase — on le crée en « user » : jamais
+ * administrateur par défaut, il faudra que l'admin le promeuve.
+ *
+ * En cas d'échec de lecture on renvoie `null` SANS créer de profil : une
+ * panne de Firestore ne doit jamais rétrograder un administrateur en « user ».
+ */
+export async function ensureProfile(email: string, name: string): Promise<User | null> {
   try {
-    const raw = localStorage.getItem(LS_SESSION);
-    if (!raw) return null;
-    return JSON.parse(raw) as User;
-  } catch { return null; }
+    const users = await readUsers();
+    const found = users.find(u => u.email.toLowerCase() === email.toLowerCase());
+    if (found) return toPublicUser(found);
+
+    const fresh: StoredUser = {
+      id: uid(),
+      email,
+      name: name || email.split('@')[0],
+      createdAt: new Date().toISOString(),
+      role: 'user',
+    };
+    await saveUser(fresh);
+    return toPublicUser(fresh);
+  } catch (e) {
+    console.warn('ensureProfile impossible:', e);
+    return null;
+  }
 }
+
+// ── Cache local du profil (localStorage) ───────────────────────
+// La session d'authentification elle-même appartient à Firebase Auth
+// (IndexedDB) : ici on ne garde qu'une copie de lecture du profil.
 
 export function saveSession(u: User): void {
   localStorage.setItem(LS_SESSION, JSON.stringify(u));

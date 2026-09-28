@@ -1,5 +1,6 @@
-import { initializeApp } from "firebase/app";
-import { initializeFirestore } from "firebase/firestore";
+import { initializeApp, type FirebaseApp } from "firebase/app";
+import { initializeFirestore, type Firestore } from "firebase/firestore";
+import { getAuth, type Auth } from "firebase/auth";
 
 const firebaseConfig = {
   apiKey: "AIzaSyCqkKW3i6NiycVU81n_hwe1elVcIMvnJ40",
@@ -11,18 +12,21 @@ const firebaseConfig = {
   measurementId: "G-3D54SVN0QZ",
 };
 
-let _db: ReturnType<typeof initializeFirestore> | null = null;
+let _db: Firestore | null = null;
+let _auth: Auth | null = null;
 let _isLive = false;
 
 try {
-  const app = initializeApp(firebaseConfig);
+  const app: FirebaseApp = initializeApp(firebaseConfig);
   console.log("Firebase Project :", app.options.projectId);
   _db = initializeFirestore(app, { ignoreUndefinedProperties: true });
+  _auth = getAuth(app);
   _isLive = true;
 } catch (err) {
-  console.error("Erreur Firebase :", err);
+  console.error("Firebase error :", err);
   _isLive = false;
 }
 
 export const db = _db;
+export const auth = _auth;
 export const isFirebaseLive = _isLive;

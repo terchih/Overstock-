@@ -19,7 +19,6 @@ export interface User {
 }
 
 export interface StoredUser extends User {
-  passwordHash: string;
 }
 
 export const ADMIN_EMAILS = ['admin@mrp.com'];

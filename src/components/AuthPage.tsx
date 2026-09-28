@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import type { User, StoredUser } from '../types';
-import { hashPwd, verifyPwd, uid } from '../utils/fmt';
-import { getUsers, saveUser, saveSession, toPublicUser } from '../utils/store-supabase';
+import type { User } from '../types';
+import { uid } from '../utils/fmt';
+import { saveUser, saveSession, ensureProfile } from '../utils/store-supabase';
+import { fbSignIn, fbSignUp, fbErrorText } from '../utils/auth-fb';
 
 interface Props {
   onAuth: (u: User) => void;
@@ -21,22 +22,23 @@ export default function AuthPage({ onAuth }: Props) {
     setErr('');
     setLoading(true);
     try {
-      const users = await getUsers();
-      const found = users.find(
-        u => u.email.toLowerCase() === email.toLowerCase() && verifyPwd(pwd, u.passwordHash)
-      );
-      if (found) {
-        // Le rôle et les entités autorisées viennent de Firestore, jamais d'un
-        // hard-code : c'est l'administrateur qui les définit (onglet « Accès »).
-        const u = toPublicUser(found);
-        saveSession(u);
-        onAuth(u);
-      } else {
-        setErr('Email ou mot de passe incorrect');
+      // Firebase Auth vérifie l'identité : le mot de passe ne passe jamais
+      // par notre code ni par Firestore.
+      const fb = await fbSignIn(email, pwd);
+      if (!fb.email) { setErr('Compte sans adresse email'); setLoading(false); return; }
+
+      // Rôle et entités : on les lit (ou on crée) côté Firestore.
+      const profile = await ensureProfile(fb.email, fb.displayName || '');
+      if (!profile) {
+        setErr('Lecture du profil impossible. Réessayez dans un instant.');
+        setLoading(false);
+        return;
       }
-    } catch (error: any) {
+      saveSession(profile);
+      onAuth(profile);
+    } catch (error) {
       console.error('Auth error:', error);
-      setErr(`${error?.message || 'Erreur inconnue'}`);
+      setErr(fbErrorText(error));
     }
     setLoading(false);
   };
@@ -50,30 +52,22 @@ export default function AuthPage({ onAuth }: Props) {
 
     setLoading(true);
     try {
-      const users = await getUsers();
-      if (users.find(u => u.email.toLowerCase() === email.toLowerCase())) {
-        setErr('Cet email est déjà utilisé');
-        setLoading(false);
-        return;
-      }
+      await fbSignUp(email, pwd, name);
       // Un compte créé depuis l'écran public n'est jamais administrateur :
       // c'est l'admin qui l'est ensuite, via l'onglet « Accès ».
-      const role: User['role'] = 'user';
-      const nu: StoredUser = {
+      const nu: User = {
         id: uid(),
         email,
         name,
         createdAt: new Date().toISOString(),
-        passwordHash: hashPwd(pwd),
-        role,
+        role: 'user',
       };
       await saveUser(nu);
-      const u = toPublicUser(nu);
-      saveSession(u);
-      onAuth(u);
-    } catch (error: any) {
-      console.error('Firestore error:', error);
-      setErr(`${error.code}: ${error.message}`);
+      saveSession(nu);
+      onAuth(nu);
+    } catch (error) {
+      console.error('Auth error:', error);
+      setErr(fbErrorText(error));
     }
     setLoading(false);
   };

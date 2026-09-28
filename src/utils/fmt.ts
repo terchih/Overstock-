@@ -8,10 +8,6 @@ export const fmt = (n: number | string | null | undefined): string => {
 
 export const uid = (): string => Math.random().toString(36).slice(2, 9);
 
-// Mot de passe simple (à remplacer par Firebase Auth en prod)
-export const hashPwd = (p: string): string => btoa(p + ':MRP2024');
-export const verifyPwd = (p: string, h: string): boolean => hashPwd(p) === h;
-
 export const parseNum = (raw: string | number | undefined | null): number => {
   if (raw === undefined || raw === null) return 0;
   let s = String(raw).trim();

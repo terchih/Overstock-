@@ -1,13 +1,14 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   PDPRow, BOMRow, StockRow, EmballageRow,
   SharedKey, SharedRows, User, Tab, Entite, CorrespondanceRow,
 } from './types';
 import { ENTITE_META, allowedEntitesOf } from './types';
 import {
-  isLive, getSession, saveSession, clearSession, getUsers, toPublicUser,
-  seedDefaultUsers, loadSharedData, saveSharedData, subscribeShared, backupBom,
+  isLive, saveSession, clearSession, getUsers, toPublicUser,
+  ensureProfile, loadSharedData, saveSharedData, subscribeShared, backupBom,
 } from './utils/store-supabase';
+import { onFbAuthChange, fbSignOut } from './utils/auth-fb';
 import { computeSurplus, computeKits } from './utils/calc';
 import { computeMrpEngine } from './utils/mrp';
 import { computeMetal, filterBomByEntite } from './utils/calc-metal';
@@ -48,6 +49,10 @@ const recordRecent = (e: Entite) => {
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
+  // Vrai seulement après le premier retour de Firebase Auth : évite d'afficher
+  // l'écran de connexion à un utilisateur dont la session est encore restaurée.
+  const [authReady, setAuthReady] = useState(false);
+  const authChecked = useRef(false);
   const [entite, setEntite] = useState<Entite | null>(null);
   const [lastEntite, setLastEntite] = useState<Entite | null>(null);
   const [tab, setTab] = useState<Tab>('dashboard');
@@ -73,37 +78,52 @@ export default function App() {
     try { localStorage.setItem('mrp_kit_classe_overrides_v1', JSON.stringify(classeOverrides)); } catch { /* */ }
   }, [classeOverrides]);
 
+  // ── Session ───────────────────────────────────────────────────
+  // Firebase Auth décide SI on est connecté (et fournit l'email) ;
+  // Firestore décide QUEL rôle et quelles entités on a.
   useEffect(() => {
-    const init = async () => {
-      await seedDefaultUsers();
-      const u = getSession();
-      if (u) {
-        // La session est revalidée contre Firestore : un changement de rôle ou
-        // d'entités autorisé par l'admin prend effet dès cette connexion.
-        let fresh = u;
-        try {
-          const rec = (await getUsers()).find(x => x.email.toLowerCase() === u.email.toLowerCase());
-          if (rec) {
-            fresh = toPublicUser(rec);
-            saveSession(fresh);
+    let dead = false;
+    const unsub = onFbAuthChange(async (fb) => {
+      if (dead) return;
+
+      // Premier événement = restauration de session au démarrage de l'app.
+      if (!authChecked.current) {
+        authChecked.current = true;
+        if (fb?.email) {
+          const profile = await ensureProfile(fb.email, fb.displayName || '');
+          if (dead) return;
+          if (profile) {
+            saveSession(profile);
+            setUser(profile);
+            await restoreData();
+            // L'entité mémorisée sert uniquement à surligner la tuile :
+            // le lanceur doit TOUJOURS s'afficher après connexion.
+            try {
+              const saved = localStorage.getItem(ENTITE_KEY) as Entite | null;
+              if (saved && ENTITE_META[saved]) setLastEntite(saved);
+            } catch { /* */ }
           }
-        } catch (err) {
-          console.warn('Revalidation de session impossible:', err);
         }
-        setUser(fresh);
-        await restoreData();
-        // L'entité mémorisée sert uniquement à surligner la tuile :
-        // le lanceur doit TOUJOURS s'afficher après connexion.
-        try {
-          const saved = localStorage.getItem(ENTITE_KEY) as Entite | null;
-          if (saved && ENTITE_META[saved]) setLastEntite(saved);
-        } catch { /* */ }
+        if (!dead) setAuthReady(true);
+        return;
       }
-    };
-    init();
+
+      // Après l'initialisation, seule la déconnexion (signOut) doit être
+      // propagée : la connexion est déjà gérée par AuthPage via onAuth.
+      if (!fb) {
+        clearSession();
+        setUser(null);
+        setEntite(null);
+      }
+    });
+    return () => { dead = true; unsub(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Abonnements temps réel : uniquement une fois connecté, sinon les lectures
+  // échouent sur les règles Firestore (accès réservé aux utilisateurs authentifiés).
   useEffect(() => {
+    if (!user) return;
     const unsub = subscribeShared((key, rows) => {
       switch (key) {
         case 'pdp': setPdp(rows as PDPRow[]); break;
@@ -117,7 +137,7 @@ export default function App() {
       setLastSync(new Date().toLocaleTimeString('fr-FR'));
     });
     return () => unsub();
-  }, []);
+  }, [user]);
 
   const restoreData = async () => {
     try {
@@ -139,8 +159,23 @@ export default function App() {
   };
 
   const onAuth = async (u: User) => {
-    setUser(u);
+    // Revalide le rôle et les entités contre Firestore : un changement décidé
+    // par l'admin (onglet « Accès ») prend effet dès cette connexion.
+    let fresh = u;
+    try {
+      const rec = (await getUsers()).find(x => x.email.toLowerCase() === u.email.toLowerCase());
+      if (rec) fresh = toPublicUser(rec);
+    } catch (err) {
+      console.warn('Revalidation de session impossible:', err);
+    }
+    saveSession(fresh);
+    setUser(fresh);
     await restoreData();
+    // L'entité mémorisée sert uniquement à surligner la tuile.
+    try {
+      const saved = localStorage.getItem(ENTITE_KEY) as Entite | null;
+      if (saved && ENTITE_META[saved]) setLastEntite(saved);
+    } catch { /* */ }
   };
 
   // Entités autorisées pour l'utilisateur connecté (règle définie par l'admin).
@@ -257,6 +292,8 @@ export default function App() {
   };
 
   const logout = () => {
+    // Ferme aussi la session Firebase Auth (le listener fera le reste).
+    void fbSignOut();
     clearSession();
     setUser(null);
     setEntite(null);
@@ -306,6 +343,16 @@ export default function App() {
     };
   }, [bomMetal, bomPlastique, stock, stockMetal, emballage]);
 
+  if (!authReady) {
+    return (
+      <div className="min-h-screen bg-[#f6f7f9] flex items-center justify-center">
+        <div className="flex items-center gap-3 text-sm text-slate-500">
+          <span className="h-4 w-4 animate-spin rounded-full border-2 border-slate-300 border-t-blue-600" />
+          Chargement…
+        </div>
+      </div>
+    );
+  }
   if (!user) return <AuthPage onAuth={onAuth} />;
   if (!entite) {
     return (
