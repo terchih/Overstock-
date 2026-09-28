@@ -85,9 +85,9 @@ Afficher surplus (1000 articles):
 
 | Fichier | Type | Description |
 |---------|------|-------------|
-| `src/supabase.ts` | ✨ Nouveau | Client Supabase |
+| `src/supabase.ts` | ❌ Supprimé | Client Supabase — non retenu (persistance Firebase/Firestore) |
 | `src/utils/store-supabase.ts` | ✨ Nouveau | Couche persistance (remplace store.ts) |
-| `src/utils/calc-sql.ts` | ✨ Nouveau | Calculs via SQL (optionnel) |
+| `src/utils/calc-sql.ts` | ❌ Supprimé | Calculs via SQL — code mort, jamais importé |
 | `supabase-migration.sql` | ✨ Nouveau | Schéma + indexes + RLS |
 | `supabase-functions.sql` | ✨ Nouveau | Fonctions SQL pour calculs |
 | `SUPABASE_SETUP.md` | ✨ Nouveau | Guide setup complet |

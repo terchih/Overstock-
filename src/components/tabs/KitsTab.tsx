@@ -101,7 +101,7 @@ function ComponentTable({ kit, bom, emplacementMap }: { kit: KitRow; bom: BOMRow
                   </td>
                   <td className="py-2 text-right font-mono font-bold">{fmt(c?.kitsPossibles ?? 0)}</td>
                   <td className={`py-2 text-right font-mono font-bold ${(c?.manquant ?? 0) > 0 ? 'text-red-600' : 'text-gray-300'}`}>
-                    {(c?.manquant ?? 0) > 0 ? `+${fmt(c.manquant)}` : '—'}
+                    {(c?.manquant ?? 0) > 0 ? `+${fmt(c?.manquant ?? 0)}` : '—'}
                   </td>
                 </tr>
               );

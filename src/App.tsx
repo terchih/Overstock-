@@ -34,6 +34,17 @@ import CorrespondanceTab from './components/tabs/CorrespondanceTab';
 import AccesTab from './components/tabs/AccesTab';
 
 const ENTITE_KEY = 'mrp_entite_v1';
+const RECENT_KEY = 'mrp_recent_planning_v1';
+
+/** Trace l'entité ouverte pour afficher « Recent planning » sur le lanceur. */
+const recordRecent = (e: Entite) => {
+  try {
+    localStorage.setItem(ENTITE_KEY, e);
+    const prev = JSON.parse(localStorage.getItem(RECENT_KEY) || '{}') as Record<string, string>;
+    prev[e] = new Date().toISOString();
+    localStorage.setItem(RECENT_KEY, JSON.stringify(prev));
+  } catch { /* stockage indisponible */ }
+};
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
@@ -154,7 +165,7 @@ export default function App() {
     setEntite(e);
     setLastEntite(e);
     setTab('dashboard');
-    try { localStorage.setItem(ENTITE_KEY, e); } catch { /* */ }
+    recordRecent(e);
   };
 
   const changeEntite = (e: Entite) => {
@@ -162,7 +173,7 @@ export default function App() {
     setEntite(e);
     setLastEntite(e);
     setTab('dashboard');
-    try { localStorage.setItem(ENTITE_KEY, e); } catch { /* */ }
+    recordRecent(e);
   };
 
   const backToLauncher = () => {

@@ -1,3 +1,5 @@
+import { useEffect, useRef, useState } from 'react';
+import type { ReactElement } from 'react';
 import type { Entite, User } from '../types';
 
 interface Props {
@@ -11,248 +13,281 @@ interface Props {
   allowed: Entite[];
 }
 
-/* ── Géométrie ────────────────────────────────────────────────────────────
-   W = largeur intérieure. top()/bot()/mid() AJOUTENT 2 caractères (bordures). */
-const W = 60;
-const GAP = 2;
-const IND = 2;
-const SMALL_W = (W - IND - 2 * GAP) / 2 - 2; // 26
-const WIDE_W = W - IND - 4;                  // 54
-const LINE_H = 18;                           // px, doit rester synchrone
+const RECENT_KEY = 'mrp_recent_planning_v1';
+const ORDER: Entite[] = ['METAL', 'PLASTIQUE', 'EMBALLAGE'];
 
-const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
-
-/* ── Segments colorés ─────────────────────────────────────────────────────
-   Chaque ligne est un tableau de { texte, classe Tailwind }.               */
-type Seg = { t: string; c?: string };
-
-const seg = (t: string, c?: string): Seg => ({ t, c });
-const sgs = (t: string, c?: string): Seg[] => [{ t, c }];
-const len = (s: Seg[]) => s.reduce((n, x) => n + x.t.length, 0);
-const at = (s: Seg[], w: number): Seg[] => (len(s) >= w ? s : [...s, seg(' '.repeat(w - len(s)))]);
-
-const C = {
-  frame: 'text-slate-400',
-  rule: 'text-slate-300',
-  title: 'text-slate-900 font-bold',
-  date: 'text-slate-500',
-  sect: 'text-slate-700 font-bold',
-  hint: 'text-slate-500',
-  dim: 'text-slate-500',
-  ok: 'text-emerald-600',
-  warn: 'text-amber-600',
-  user: 'text-indigo-600 font-bold',
-  out: 'text-rose-600 font-bold',
+const FLOW: Record<Entite, { name: string; line1: string; line2: string }> = {
+  METAL: { name: 'METAL', line1: 'Planification matières premières', line2: 'MRP simple · Stock dédié' },
+  PLASTIQUE: { name: 'PLASTIQUE', line1: 'Injection · Kits · Teinture', line2: 'MRP complet' },
+  EMBALLAGE: { name: 'EMBALLAGE', line1: 'Société · Niveau cible', line2: 'Réapprovisionnement' },
 };
 
-const row = (s: Seg[]) => [seg('│', C.frame), ...at(s, W), seg('│', C.frame)];
-const ruleTop = () => sgs('┌' + '─'.repeat(W) + '┐', C.rule);
-const ruleMid = () => sgs('├' + '─'.repeat(W) + '┤', C.rule);
-const ruleBot = () => sgs('└' + '─'.repeat(W) + '┘', C.rule);
+/* ── Pictogrammes industriels (géométriques, aucun emoji) ── */
 
-const boxTop = (w: number, c: string) => sgs('┌' + '─'.repeat(w) + '┐', c);
-const boxBot = (w: number, c: string) => sgs('└' + '─'.repeat(w) + '┘', c);
-const boxMid = (w: number, s: Seg[], c: string) => [seg('│', c), ...at(s, w), seg('│', c)];
+const IconMetal = ({ className = 'h-9 w-9' }: { className?: string }) => (
+  <svg viewBox="0 0 40 40" className={className} fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <circle cx="15" cy="20" r="10.5" />
+    <circle cx="15" cy="20" r="3.5" />
+    <path d="M24.6 14.5 H37 V21 H25" />
+  </svg>
+);
 
-const ind = (s: Seg[]) => [seg(' '.repeat(IND)), ...s];
-const gap = () => seg(' '.repeat(GAP));
+const IconPlastique = ({ className = 'h-9 w-9' }: { className?: string }) => (
+  <svg viewBox="0 0 40 40" className={className} fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <path d="M9.5 7.5 H30.5 L24.8 19 H15.2 Z" />
+    <circle cx="17.4" cy="11.4" r="1.7" fill="currentColor" stroke="none" />
+    <circle cx="22.6" cy="11.9" r="1.7" fill="currentColor" stroke="none" />
+    <circle cx="20" cy="15.2" r="1.7" fill="currentColor" stroke="none" />
+    <path d="M16.6 19 V23.2 H23.4 V19" />
+    <rect x="12.5" y="23.2" width="15" height="9.4" rx="2.2" />
+  </svg>
+);
 
-/* Tronque une suite de segments à `n` caractères visibles. */
-const truncSegs = (s: Seg[], n: number): Seg[] => {
-  if (len(s) <= n) return s;
-  const out: Seg[] = [];
-  let left = n;
-  for (const x of s) {
-    if (left <= 0) break;
-    const take = Math.min(x.t.length, left);
-    out.push({ t: x.t.slice(0, take), c: x.c });
-    left -= take;
+const IconEmballage = ({ className = 'h-9 w-9' }: { className?: string }) => (
+  <svg viewBox="0 0 40 40" className={className} fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <path d="M10 14 L22 7.5 L34 14 L22 20.5 Z" />
+    <path d="M10 14 V27.5 L22 34 L34 27.5 V14" />
+    <path d="M22 20.5 V34" />
+    <path d="M16 10.75 L28 17.25" />
+  </svg>
+);
+
+const ICON: Record<Entite, ({ className }: { className?: string }) => ReactElement> = {
+  METAL: IconMetal,
+  PLASTIQUE: IconPlastique,
+  EMBALLAGE: IconEmballage,
+};
+
+const readRecent = (): Record<string, string> => {
+  try {
+    const raw = localStorage.getItem(RECENT_KEY);
+    const parsed = raw ? (JSON.parse(raw) as unknown) : null;
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, string>) : {};
+  } catch {
+    return {};
   }
-  return out;
 };
 
-/* Deux blocs opposés sur une même ligne : 1 espace de garde à gauche du bloc
-   droit, 1 espace avant la bordure droite. Le bloc droit est tronqué si le nom
-   d'utilisateur est trop long (donnée saisie librement). */
-const fit2 = (l: Seg[], r: Seg[]): Seg[] => {
-  const budget = W - len(l) - 2;
-  if (len(r) <= budget) {
-    return [...l, seg(' '.repeat(Math.max(1, W - len(l) - len(r) - 1))), ...r, seg(' ')];
-  }
-  const cut = truncSegs(r, budget);
-  return [...l, seg(' '), ...cut, seg(' '.repeat(W - len(l) - 1 - len(cut)))];
-};
-
-interface Tone {
-  border: string;
-  name: string;
-  sub: string;
-  count: string;
-  hover: string;
-  locked: boolean;
-}
-
-const TONE: Record<Entite, Tone> = {
-  METAL: {
-    border: 'text-sky-400',
-    name: 'text-sky-700 font-bold',
-    sub: 'text-sky-600',
-    count: 'text-sky-700 font-bold',
-    hover: 'hover:bg-sky-100 focus-visible:bg-sky-100 focus-visible:outline-sky-500',
-    locked: false,
-  },
-  PLASTIQUE: {
-    border: 'text-emerald-400',
-    name: 'text-emerald-700 font-bold',
-    sub: 'text-emerald-600',
-    count: 'text-emerald-700 font-bold',
-    hover: 'hover:bg-emerald-100 focus-visible:bg-emerald-100 focus-visible:outline-emerald-500',
-    locked: false,
-  },
-  EMBALLAGE: {
-    border: 'text-amber-400',
-    name: 'text-amber-700 font-bold',
-    sub: 'text-amber-600',
-    count: 'text-amber-700 font-bold',
-    hover: 'hover:bg-amber-100 focus-visible:bg-amber-100 focus-visible:outline-amber-500',
-    locked: false,
-  },
-};
-
-/** Rendu d'une entité non autorisée : visible mais non cliquable. */
-const LOCKED_TONE: Tone = {
-  border: 'text-slate-300',
-  name: 'text-slate-400 font-bold',
-  sub: 'text-slate-300',
-  count: 'text-slate-400 font-bold',
-  hover: '',
-  locked: true,
+const fmtDate = (iso?: string): string => {
+  if (!iso) return '';
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime())
+    ? ''
+    : d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
 };
 
 export default function EntiteSelect({ user, lastEntite, onSelect, onLogout, counts, isLive, allowed }: Props) {
-  const d = new Date();
-  const dateStr = `${String(d.getDate()).padStart(2, '0')} ${MONTHS[d.getMonth()]} ${String(d.getFullYear()).slice(2)}`;
+  const [recent, setRecent] = useState<Record<string, string>>(readRecent);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
 
-  const L: Seg[][] = [];
-  const zones: { id: Entite | 'LOGOUT'; top: number; left: number; w: number; h: number; tone: string }[] = [];
+  // Rafraîchit la liste « recent planning » quand on revient de l'application.
+  useEffect(() => { setRecent(readRecent()); }, []);
 
-  /* ── En-tête ── */
-  L.push(ruleTop());
-  L.push(row(fit2(sgs('  MRP CONTROL', C.title), sgs(dateStr, C.date))));
-  L.push(ruleMid());
-  L.push(row([]));
-  L.push(row(sgs('  MATERIAL STREAMS', C.sect)));
-  L.push(row(allowed.length === 0
-    ? sgs('  *** AUCUNE ENTITÉ AUTORISÉE — CONTACTEZ UN ADMIN', 'text-rose-600 font-bold')
-    : sgs('  Select a planning environment', C.hint)));
-  L.push(row([]));
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onClick = (ev: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(ev.target as Node)) setMenuOpen(false);
+    };
+    const onKey = (ev: KeyboardEvent) => { if (ev.key === 'Escape') setMenuOpen(false); };
+    document.addEventListener('mousedown', onClick);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onClick);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [menuOpen]);
 
-  /* ── Cartes 01 / 02 ── */
-  const toneOf = (id: Entite): Tone => (allowed.includes(id) ? TONE[id] : LOCKED_TONE);
-  const TM = toneOf('METAL');
-  const TP = toneOf('PLASTIQUE');
-  const smallTop = L.length;
-  const marker = (id: Entite) => (lastEntite === id ? '▸' : ' ');
-
-  L.push(row(ind([...boxTop(SMALL_W, TM.border), gap(), ...boxTop(SMALL_W, TP.border)])));
-  L.push(row(ind([
-    ...boxMid(SMALL_W, [seg(` ${marker('METAL')}`, TM.count), seg('01', TM.name)], TM.border), gap(),
-    ...boxMid(SMALL_W, [seg(` ${marker('PLASTIQUE')}`, TP.count), seg('02', TP.name)], TP.border),
-  ])));
-  L.push(row(ind([...boxMid(SMALL_W, [], TM.border), gap(), ...boxMid(SMALL_W, [], TP.border)])));
-  L.push(row(ind([
-    ...boxMid(SMALL_W, sgs(' METAL', TM.name), TM.border), gap(),
-    ...boxMid(SMALL_W, sgs(' PLASTIQUE', TP.name), TP.border),
-  ])));
-  L.push(row(ind([...boxMid(SMALL_W, [], TM.border), gap(), ...boxMid(SMALL_W, [], TP.border)])));
-  L.push(row(ind([
-    ...boxMid(SMALL_W, sgs(' MRP SIMPLE', TM.sub), TM.border), gap(),
-    ...boxMid(SMALL_W, sgs(' MRP COMPLET', TP.sub), TP.border),
-  ])));
-  L.push(row(ind([
-    ...boxMid(SMALL_W, sgs(' STOCK DÉDIÉ', TM.sub), TM.border), gap(),
-    ...boxMid(SMALL_W, sgs(' KITS · TEINTE', TP.sub), TP.border),
-  ])));
-  L.push(row(ind([...boxMid(SMALL_W, [], TM.border), gap(), ...boxMid(SMALL_W, [], TP.border)])));
-  L.push(row(ind([
-    ...boxMid(SMALL_W, TM.locked
-      ? [seg(' ···', TM.count)]
-      : [seg(` ${counts.METAL}`, TM.count), seg(' REF.', C.dim), seg('  →', TM.sub)], TM.border), gap(),
-    ...boxMid(SMALL_W, TP.locked
-      ? [seg(' ···', TP.count)]
-      : [seg(` ${counts.PLASTIQUE}`, TP.count), seg(' REF.', C.dim), seg('  →', TP.sub)], TP.border),
-  ])));
-  L.push(row(ind([...boxBot(SMALL_W, TM.border), gap(), ...boxBot(SMALL_W, TP.border)])));
-
-  if (!TM.locked) zones.push({ id: 'METAL', top: smallTop, left: IND, w: SMALL_W, h: L.length - smallTop, tone: TM.hover });
-  if (!TP.locked) zones.push({ id: 'PLASTIQUE', top: smallTop, left: IND + SMALL_W + GAP, w: SMALL_W, h: L.length - smallTop, tone: TP.hover });
-
-  L.push(row([]));
-
-  /* ── Carte 03 ── */
-  const TE = toneOf('EMBALLAGE');
-  const wideTop = L.length;
-
-  L.push(row(ind([...boxTop(WIDE_W, TE.border)])));
-  L.push(row(ind([...boxMid(WIDE_W, [seg(` ${marker('EMBALLAGE')}`, TE.count), seg('03  /  EMBALLAGE', TE.name)], TE.border)])));
-  L.push(row(ind([...boxMid(WIDE_W, [], TE.border)])));
-  L.push(row(ind([...boxMid(WIDE_W, TE.locked
-    ? [seg(' ENTITÉ NON AUTORISÉ POUR VOTRE COMPTE', TE.sub)]
-    : [seg(' PAR SOCIÉTÉ · NIVEAU CIBLE', TE.sub), seg('  →', TE.count)], TE.border)])));
-  L.push(row(ind([...boxMid(WIDE_W, [], TE.border)])));
-  L.push(row(ind([...boxMid(WIDE_W, TE.locked
-    ? [seg(' ···', TE.count)]
-    : [seg(` ${counts.EMBALLAGE}`, TE.count), seg(' REFERENCES', C.dim)], TE.border)])));
-  L.push(row(ind([...boxBot(WIDE_W, TE.border)])));
-
-  if (!TE.locked) zones.push({ id: 'EMBALLAGE', top: wideTop, left: IND, w: WIDE_W, h: L.length - wideTop, tone: TE.hover });
-
-  /* ── Pied ── */
-  L.push(row([]));
-  L.push(row(fit2(sgs('  SYSTEM STATUS', C.sect), sgs(`● ERP ${isLive ? 'CONNECTED' : 'LOCAL'}`, isLive ? C.ok : C.warn))));
-  L.push(row(fit2(sgs('  ● MRP READY', C.ok), sgs(`● ${user.name.toUpperCase()}`, C.user))));
-
-  const logoutTop = L.length;
-  L.push(row([seg('  SESSION', C.hint), seg(' '.repeat(10)), seg('[ SIGN OUT ]', C.out)]));
-
-  L.push(ruleBot());
-  zones.push({ id: 'LOGOUT', top: logoutTop, left: 19, w: 12, h: 1, tone: 'hover:bg-rose-100 focus-visible:bg-rose-100 focus-visible:outline-rose-500' });
+  const history = ORDER
+    .filter(e => recent[e])
+    .filter(e => allowed.includes(e))
+    .sort((a, b) => (recent[b] || '').localeCompare(recent[a] || ''))
+    .slice(0, 4);
 
   return (
-    <div className="relative min-h-screen bg-slate-100 font-mono flex flex-col items-center justify-center p-4 sm:p-8">
-      <div className="relative w-full max-w-3xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-        {/* Filet de couleur : une teinte par entité */}
-        <div aria-hidden className="h-1 w-full bg-gradient-to-r from-sky-500 via-emerald-500 to-amber-500" />
+    <div className="min-h-screen bg-[#f6f7f9] text-slate-900 flex flex-col">
+      {/* ── Barre supérieure ── */}
+      <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/80 backdrop-blur">
+        <div className="mx-auto flex h-14 max-w-5xl items-center justify-between px-5 sm:px-8">
+          <div className="flex items-baseline gap-2">
+            <span className="text-[15px] font-semibold tracking-tight text-slate-900">MRP</span>
+            <span className="text-slate-300">/</span>
+            <span className="text-[13px] text-slate-500">Planification matière</span>
+          </div>
 
-        <div className="px-4 py-6 sm:px-8 sm:py-8 flex justify-center">
-          {/* La taille de police est sur ce wrapper : les zones cliquables
-              utilisent l'unité `ch` et doivent partager les métriques du <pre>. */}
-          <div className="relative inline-block font-mono text-[12px] sm:text-[13px] leading-[18px]">
-            <pre className="m-0 whitespace-pre" style={{ lineHeight: `${LINE_H}px` }}>
-              {L.map((line, i) => (
-                <span key={i} className="block">
-                  {line.map((s, j) => (s.c ? <span key={j} className={s.c}>{s.t}</span> : s.t))}
-                </span>
-              ))}
-            </pre>
+          <div className="flex items-center gap-5">
+            <span className="hidden items-center gap-2 text-xs text-slate-500 sm:flex">
+              <span className={`h-1.5 w-1.5 rounded-full ${isLive ? 'bg-emerald-500' : 'bg-amber-500'}`} />
+              {isLive ? 'ERP connecté' : 'ERP local'}
+            </span>
 
-            {zones.map(z => (
+            <div className="relative" ref={menuRef}>
               <button
-                key={z.id}
-                onClick={() => (z.id === 'LOGOUT' ? onLogout() : onSelect(z.id as Entite))}
-                title={z.id === 'LOGOUT' ? 'Se déconnecter' : `Ouvrir ${z.id}`}
-                className={`absolute rounded-sm transition-colors ${z.tone} focus-visible:outline focus-visible:outline-1`}
-                style={{
-                  left: `${z.left}ch`,
-                  width: `${z.w}ch`,
-                  top: `${z.top * LINE_H}px`,
-                  height: `${z.h * LINE_H}px`,
-                }}
-              />
-            ))}
+                type="button"
+                onClick={() => setMenuOpen(v => !v)}
+                aria-expanded={menuOpen}
+                aria-haspopup="menu"
+                className="flex items-center gap-2.5 rounded-lg py-1 pl-1 pr-2 transition-colors hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+              >
+                <span
+                  className={`flex h-7 w-7 items-center justify-center rounded-full text-xs font-semibold text-white ${
+                    user.role === 'admin' ? 'bg-blue-700' : 'bg-slate-500'
+                  }`}
+                >
+                  {user.name.charAt(0).toUpperCase()}
+                </span>
+                <span className="hidden text-[13px] font-medium text-slate-700 sm:block">{user.name}</span>
+                <svg viewBox="0 0 12 12" className={`h-3 w-3 text-slate-400 transition-transform ${menuOpen ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                  <path d="M3 4.5 L6 7.5 L9 4.5" />
+                </svg>
+              </button>
+
+              {menuOpen && (
+                <div role="menu" className="absolute right-0 top-full mt-2 w-56 overflow-hidden rounded-lg border border-slate-200 bg-white py-1.5 shadow-lg">
+                  <div className="px-4 py-2.5">
+                    <p className="truncate text-[13px] font-medium text-slate-900">{user.name}</p>
+                    <p className="truncate text-xs text-slate-500">{user.email}</p>
+                    <p className="mt-1 inline-block rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-600">
+                      {user.role === 'admin' ? 'Administrateur' : 'Utilisateur'}
+                    </p>
+                  </div>
+                  <div className="my-1 border-t border-slate-100" />
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={onLogout}
+                    className="w-full px-4 py-2 text-left text-[13px] text-slate-700 transition-colors hover:bg-slate-50 focus:bg-slate-50 focus:outline-none"
+                  >
+                    Se déconnecter
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </div>
-      </div>
+      </header>
+
+      {/* ── Corps ── */}
+      <main className="mx-auto w-full max-w-5xl flex-1 px-5 sm:px-8 py-12 sm:py-16">
+        <p className="text-xs font-medium uppercase tracking-[0.14em] text-slate-400">Espace de travail</p>
+        <h1 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900 sm:text-4xl">
+          Planification matière
+        </h1>
+        <p className="mt-3 text-[15px] text-slate-500">
+          Sélectionnez l&apos;environnement dans lequel vous souhaitez travailler.
+        </p>
+
+        <div className="mt-8 border-t border-slate-200" />
+
+        {allowed.length === 0 && (
+          <div className="mt-8 rounded-xl border border-slate-200 bg-white p-8 text-center">
+            <p className="text-[15px] font-medium text-slate-900">Aucune entité disponible</p>
+            <p className="mt-1.5 text-sm text-slate-500">
+              Votre compte n&apos;a accès à aucun planning pour le moment. Contactez un administrateur.
+            </p>
+          </div>
+        )}
+
+        <div className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          {ORDER.map(e => {
+            const enabled = allowed.includes(e);
+            const Icon = ICON[e];
+            const flow = FLOW[e];
+            const count = enabled ? counts[e].toLocaleString('fr-FR') : '—';
+            const isLast = lastEntite === e;
+
+            return (
+              <button
+                key={e}
+                type="button"
+                disabled={!enabled}
+                onClick={() => onSelect(e)}
+                title={enabled ? `Ouvrir ${flow.name}` : 'Entité non disponible pour votre compte'}
+                className={`group flex flex-col rounded-xl border p-6 text-left transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 focus-visible:ring-offset-[#f6f7f9] ${
+                  enabled
+                    ? 'border-slate-200 bg-white hover:-translate-y-0.5 hover:border-blue-300 hover:shadow-[0_8px_24px_-12px_rgba(30,58,138,0.35)]'
+                    : 'border-slate-200 bg-slate-50 opacity-60 cursor-not-allowed'
+                }`}
+              >
+                <span
+                  className={`inline-flex h-11 w-11 items-center justify-center rounded-lg transition-colors ${
+                    enabled ? 'bg-blue-50 text-blue-700 group-hover:bg-blue-100' : 'bg-slate-100 text-slate-400'
+                  }`}
+                >
+                  <Icon />
+                </span>
+
+                <span className="mt-5 text-[15px] font-semibold tracking-tight text-slate-900">
+                  {flow.name}
+                </span>
+                <span className="mt-1 text-sm text-slate-500">{flow.line1}</span>
+                <span className="mt-0.5 text-xs text-slate-400">{flow.line2}</span>
+
+                <span className="mt-6 text-sm font-medium text-slate-900">
+                  {count}
+                  <span className="ml-1 font-normal text-slate-400">références</span>
+                </span>
+
+                <span className="mt-auto flex items-center justify-between border-t border-slate-100 pt-4">
+                  <span className="text-[11px] uppercase tracking-wide text-slate-400">
+                    {enabled ? (isLast ? 'Dernière utilisation' : '') : 'Indisponible'}
+                  </span>
+                  {enabled && (
+                    <span className="flex items-center gap-1.5 text-sm font-medium text-blue-700 transition-colors group-hover:text-blue-800">
+                      Ouvrir le planning
+                      <span aria-hidden className="transition-transform group-hover:translate-x-0.5">→</span>
+                    </span>
+                  )}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* ── Historique ── */}
+        {history.length > 0 && (
+          <section className="mt-16">
+            <div className="flex items-baseline justify-between">
+              <h2 className="text-xs font-medium uppercase tracking-[0.14em] text-slate-400">
+                Plannings récents
+              </h2>
+              <span className="text-xs text-slate-400">Dernière ouverture</span>
+            </div>
+
+            <ul className="mt-4 divide-y divide-slate-200 border-t border-slate-200">
+              {history.map(e => (
+                <li key={e}>
+                  <button
+                    type="button"
+                    onClick={() => onSelect(e)}
+                    className="group flex w-full items-center justify-between gap-4 py-3.5 text-left transition-colors hover:bg-white focus:outline-none focus-visible:bg-white"
+                  >
+                    <span className="flex min-w-0 items-center gap-3">
+                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded bg-slate-100 text-blue-700">
+                        {(() => { const I = ICON[e]; return <I className="h-4 w-4" />; })()}
+                      </span>
+                      <span className="truncate text-sm font-medium text-slate-800">{FLOW[e].name}</span>
+                    </span>
+                    <span className="flex shrink-0 items-center gap-3">
+                      <span className="text-xs text-slate-400">{fmtDate(recent[e])}</span>
+                      <span aria-hidden className="text-sm text-blue-700 opacity-0 transition-opacity group-hover:opacity-100">→</span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+      </main>
+
+      <footer className="border-t border-slate-200 py-5">
+        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2 px-5 text-xs text-slate-400 sm:px-8">
+          <span>MRP · Planification matière</span>
+          <span>
+            {isLive ? 'Données synchronisées' : 'Données locales'} · {user.email}
+          </span>
+        </div>
+      </footer>
     </div>
   );
 }
