@@ -362,7 +362,6 @@ export default function App() {
         onSelect={selectEntite}
         onLogout={logout}
         counts={entiteCounts}
-        isLive={isLive}
         allowed={allowed}
       />
     );

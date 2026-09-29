@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
 import type { Entite, User } from '../types';
+import { isLive } from '../utils/store-supabase';
 
 interface Props {
   user: User;
@@ -8,7 +9,6 @@ interface Props {
   onSelect: (e: Entite) => void;
   onLogout: () => void;
   counts: Record<Entite, number>;
-  isLive: boolean;
   /** Entités autorisées pour cet utilisateur (décidé par l'administrateur). */
   allowed: Entite[];
 }
@@ -76,7 +76,7 @@ const fmtDate = (iso?: string): string => {
     : d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
 };
 
-export default function EntiteSelect({ user, lastEntite, onSelect, onLogout, counts, isLive, allowed }: Props) {
+export default function EntiteSelect({ user, lastEntite, onSelect, onLogout, counts, allowed }: Props) {
   const [recent, setRecent] = useState<Record<string, string>>(readRecent);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -116,11 +116,6 @@ export default function EntiteSelect({ user, lastEntite, onSelect, onLogout, cou
           </div>
 
           <div className="flex items-center gap-5">
-            <span className="hidden items-center gap-2 text-xs text-slate-500 sm:flex">
-              <span className={`h-1.5 w-1.5 rounded-full ${isLive ? 'bg-emerald-500' : 'bg-amber-500'}`} />
-              {isLive ? 'ERP connecté' : 'ERP local'}
-            </span>
-
             <div className="relative" ref={menuRef}>
               <button
                 type="button"
