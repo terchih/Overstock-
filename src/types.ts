@@ -21,6 +21,12 @@ export interface User {
 export interface StoredUser extends User {
 }
 
+/**
+ * Comptes autorisés à voir et utiliser l'onglet « Accès ».
+ * Liste blanche sur l'email, indépendante du rôle `admin` : promouvoir un
+ * utilisateur en admin (droits de modification de la BOM) ne lui donne pas
+ * pour autant le droit de gérer les autres comptes.
+ */
 export const ADMIN_EMAILS = ['admin@mrp.com'];
 
 export interface PDPRow {
@@ -202,7 +208,9 @@ export interface KitRow {
 
 export type SharedKey =
   | 'pdp'
-  | 'bom'
+  | 'bomPlastique'
+  | 'bomEmballage'
+  | 'bomMetal'
   | 'stock'
   | 'stockTeinture'
   | 'stockMetal'
@@ -212,7 +220,9 @@ export type SharedRows = PDPRow[] | BOMRow[] | StockRow[] | EmballageRow[] | Cor
 
 export interface SharedData {
   pdp: PDPRow[];
-  bom: BOMRow[];
+  bomPlastique: BOMRow[];
+  bomEmballage: BOMRow[];
+  bomMetal: BOMRow[];
   stock: StockRow[];
   stockTeinture: StockRow[];
   stockMetal: StockRow[];

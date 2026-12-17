@@ -16,6 +16,21 @@ interface Props {
 const RECENT_KEY = 'mrp_recent_planning_v1';
 const ORDER: Entite[] = ['METAL', 'PLASTIQUE', 'EMBALLAGE'];
 
+/** Vrai quand l'app a été buildée/va tourner sur le projet de développement. */
+const IS_DEV = import.meta.env.MODE !== 'prod';
+
+/** Pastille « DEV » — deux environnements aux aspects strictement identiques. */
+const DevBadge = ({ withProject = false }: { withProject?: boolean }) => (
+  <span className="inline-flex items-center gap-1 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-normal text-amber-800 ring-1 ring-amber-200">
+    DEV
+    {withProject && import.meta.env.VITE_FIREBASE_PROJECT_ID && (
+      <span className="font-mono font-semibold normal-case opacity-70">
+        · {import.meta.env.VITE_FIREBASE_PROJECT_ID}
+      </span>
+    )}
+  </span>
+);
+
 const FLOW: Record<Entite, { name: string; line1: string; line2: string }> = {
   METAL: { name: 'METAL', line1: 'Planification matières premières', line2: 'MRP simple · Stock dédié' },
   PLASTIQUE: { name: 'PLASTIQUE', line1: 'Injection · Kits · Teinture', line2: 'MRP complet' },
@@ -164,7 +179,10 @@ export default function EntiteSelect({ user, lastEntite, onSelect, onLogout, cou
 
       {/* ── Corps ── */}
       <main className="mx-auto w-full max-w-5xl flex-1 px-5 sm:px-8 py-12 sm:py-16">
-        <p className="text-xs font-medium uppercase tracking-[0.14em] text-slate-400">Espace de travail</p>
+        <p className="flex flex-wrap items-center gap-2.5 text-xs font-medium uppercase tracking-[0.14em] text-slate-400">
+          Espace de travail
+          {IS_DEV && <DevBadge withProject />}
+        </p>
         <h1 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900 sm:text-4xl">
           Planification matière
         </h1>
@@ -278,7 +296,8 @@ export default function EntiteSelect({ user, lastEntite, onSelect, onLogout, cou
       <footer className="border-t border-slate-200 py-5">
         <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2 px-5 text-xs text-slate-400 sm:px-8">
           <span>MRP · Planification matière</span>
-          <span>
+          <span className="flex flex-wrap items-center gap-1.5">
+            {IS_DEV && <DevBadge />}
             {isLive ? 'Données synchronisées' : 'Données locales'} · {user.email}
           </span>
         </div>

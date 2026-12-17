@@ -1,0 +1,81 @@
+Code P-F	Code ERP	Désignation	Quantité	N-moule	Type
+1010-01	SF1010-01F	Angle interne femelle pour goulotte 100X50/40	1	G23	Plastique Fabrique
+1010-01	SF1010-01M	Angle interne male pour goulotte 100X50/40	1	G26	Plastique Fabrique
+1010-02	SF1010-02F	Angle externe femelle pour goulotte 100X50/40	1	G25	Plastique Fabrique
+1010-02	SF1010-02M	Angle externe male pour goulotte 100X50/40	1	G21	Plastique Fabrique
+1010-03	SF1010-03	Coude en L Pour Goulotte 100X50/40	1	G22	Plastique Fabrique
+1010-04	SF1010-04	Coude en T Pour Goulotte 100X50/40	1	G28	Plastique Fabrique
+1010-05	SF1010-05	Embout Pour Goulotte 100X50/40	1	G8	Plastique Fabrique
+1010-08	SF1010-08	Cadre Double Pour Goulotte 100X50/40	1	G24	Plastique Fabrique
+1010-08	SF1010-13	Boite Pour Cadre Pour Goulotte 100X50/40	1	G32A	Plastique Fabrique
+1010-09	SF1010-09	Cadre Simple Pour Goulotte 100X50/40	1	G20	Plastique Fabrique
+1010-10	SF1010-10	Cadre Simple Pour Goulotte 100X50/40	1	G27	Plastique Fabrique
+1010-16	SF1010-16	Cadre Pour Un Module Pour Goulotte 100X50/40	1	G18	Plastique Fabrique
+1010-18	SF1010-18	Cadre Pour Deux Module Pour Goulotte 100X50/40	1	G30	Plastique Fabrique
+1010-22	SF1010-22	Joint Pour Goulotte 100X50/40	1	G6	Plastique Fabrique
+180-01	SF180-01	Angle interne Pour Goulotte 16X16	1	G3	Plastique Fabrique
+180-02	SF180-02	Angle Externe Pour Goulotte 16X16	1	G3	Plastique Fabrique
+180-03	SF180-03	Coude En L Pour Goulotte 16X16	1	G11	Plastique Fabrique
+180-04	SF180-04	Coude En T Pour Goulotte 16X16	1	G11	Plastique Fabrique
+180-05	SF 180-05	EMBOUT 16*16	1	G10	Plastique Fabrique
+180-08	SF180-08	Joint Pour Goulotte 16X16	1	G6	Plastique Fabrique
+380-01	SF380-01F	Angle interne Femelle  Pour Goulotte 40X25/16	1	G17	Plastique Fabrique
+380-01	SF380-01M	Angle interne  Male pour goulotte 40X25/16	1	G17	Plastique Fabrique
+380-02	SF380-02F	Angle externe femelle pour goulotte 40X25/16	1	G17	Plastique Fabrique
+380-02	SF380-02M	Angle externe male pour goulotte 40X25/16	1	G17	Plastique Fabrique
+380-03	SF380-03	Coude en L pour Goulotte 40X25/16	1	G15	Plastique Fabrique
+380-04	SF380-04	coude en T pour goulotte 40X25/16	1	G15	Plastique Fabrique
+380-05	SF380-05	embout pour goulotte 40X25/16	1	G10	Plastique Fabrique
+380-08	SF380-08	joint pour goulotte 40X25/16	1	G6	Plastique Fabrique
+380-11	380-11	JOINT DE COUVERCLE RECOUVRANT	1	NA	Plastique Fabrique
+6010-01	SPG008-G36	Angle interne (Mâle-femelle ) 60*60-40	1	G36	Plastique Fabrique
+6010-02	SPG009-G37	Angle externe  (Mâle-femelle ) 60*60-40	1	G37	Plastique Fabrique
+6010-03	SPG006-G33	Coude en L 60*60-40	1	G33	Plastique Fabrique
+6010-04	SPG007-G33	Coude en T 60*60-40	1	G33	Plastique Fabrique
+6010-05	SPG010-G35	Embout pour goulotte 60x60/40	1	G35	Plastique Fabrique
+6010-08	SPG011-G35	Joint pour goulotte 60x60/40	1	G35	Plastique Fabrique
+6010-16	SPG001-G31	CADRE pour 1 module goulotte 60*40	1	G31	Plastique Fabrique
+6010-18	SPG002-G31	CADRE pour 2 Module goulotte 60*40	1	G31	Plastique Fabrique
+750-08	SF750-08	JOINT COVERCLE 75/20	1	G6	Plastique Fabrique
+800-01	SF750-01F	Angle interne femelle pour goulotte 75X20	1	G9	Plastique Fabrique
+800-01	SF750-01M	Angle interne male pour goulotte 75X20	1	G9	Plastique Fabrique
+800-02	SF750-02	Angle Externe Pour Goulotte 75X20	1	G13	Plastique Fabrique
+800-03	SF750-03	Coude en L Pour goulotte 75X20	1	G19	Plastique Fabrique
+800-04	SF750-04	Coude en T Pour goulotte 75X20	1	G19	Plastique Fabrique
+800-05	SF750-05	Embout Pour Goulotte 75X20	1	G10	Plastique Fabrique
+8035-01	SPG014-G42	Angle interne accessoires 80x35	1	G42	Plastique Fabrique
+8035-02	SPG015-G38	Angle externe accessoires 80x35	1	G38	Plastique Fabrique
+8035-03	SPG020-G41	Coude L accessoires 80x35	1	G41	Plastique Fabrique
+8035-04	SPG021-G41	Coude en T accessoires 80x35	1	G41	Plastique Fabrique
+8035-05	SPG018-G40	Embout accessoires 80x35	1	G40	Plastique Fabrique
+8035-08	SPG019-G40	Joint accessoires 80x35	1	G40	Plastique Fabrique
+8035-16	SPG016-G39	Cadre pour un module accessoires 80x35	1	G39	Plastique Fabrique
+8035-18	SPG017-G39	Cadre pour deux modules accessoires 80x35.	1	G39	Plastique Fabrique
+AP001	SP212--76--	Habillage Apparent	1	76	Plastique Fabrique
+AP001	SP341-30.2-	Front Simple Allumage Apparent et Etanche	1	30	Plastique Fabrique
+AP001	SP036--10-176--	Fond Apparent BMS	1	176	Plastique Fabrique
+AP001	SP201--66--	Bouchon Etanche /Apparent	2	66	Plastique Fabrique
+AP001	SP247	Porte Mécanisme D'Interrupteur (Urée)	1	NA	Plastique Fabrique
+AP001	SP147--28--	Cage Interrupteur Encastre Apparent et Etanche	1	28	Plastique Fabrique
+AP001	SP014--0.2--	CULBITEUR BMS	1	331	Plastique Fabrique
+AP003	SP212--76--	Habillage Apparent	1	76	Plastique Fabrique
+AP003	SP151--31--	Front Double Allumage Apparent /Etanche	2	31	Plastique Fabrique
+AP003	SP036--10-176--	Fond Apparent BMS	1	176	Plastique Fabrique
+AP003	SP201--66--	Bouchon Etanche /Apparent	2	66	Plastique Fabrique
+AP003	SP247	Porte Mécanisme D'Interrupteur (Urée)	1	NA	Plastique Fabrique
+AP003	SP147--28--	Cage Interrupteur Encastre Apparent et Etanche	1	28	Plastique Fabrique
+AP003	SP014--0.2--	CULBITEUR BMS	2	331	Plastique Fabrique
+AP005	SP212--76--	Habillage Apparent	1	76	Plastique Fabrique
+AP005	SP151--31--	Front Double Allumage Apparent /Etanche	2	31	Plastique Fabrique
+AP005	SP036--10-176--	Fond Apparent BMS	1	176	Plastique Fabrique
+AP005	SP201--66--	Bouchon Etanche /Apparent	2	66	Plastique Fabrique
+AP005	SP247	Porte Mécanisme D'Interrupteur (Urée)	1	NA	Plastique Fabrique
+AP005	SP147--28--	Cage Interrupteur Encastre Apparent et Etanche	1	28	Plastique Fabrique
+AP005	SP014--0.2--	CULBITEUR BMS	2	331	Plastique Fabrique
+AP006	SP212--76--	Habillage Apparent	1	76	Plastique Fabrique
+AP006	SP036--10-176--	Fond Apparent BMS	1	176	Plastique Fabrique
+AP006	SP201--66--	Bouchon Etanche /Apparent	2	66	Plastique Fabrique
+AP006	SP341-30.2-	Front Simple Allumage Apparent et Etanche	1	30	Plastique Fabrique
+AP006	SP247	Porte Mécanisme D'Interrupteur (Urée)	1	NA	Plastique Fabrique
+AP006	SP147--28--	Cage Interrupteur Encastre Apparent et Etanche	1	28	Plastique Fabrique
+AP006	SP014--0.2--	CULBITEUR BMS	1	331	Plastique Fabrique

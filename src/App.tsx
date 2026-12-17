@@ -3,15 +3,16 @@ import type {
   PDPRow, BOMRow, StockRow, EmballageRow,
   SharedKey, SharedRows, User, Tab, Entite, CorrespondanceRow,
 } from './types';
-import { ENTITE_META, allowedEntitesOf } from './types';
+import { ENTITE_META, allowedEntitesOf, ADMIN_EMAILS } from './types';
 import {
   isLive, saveSession, clearSession, getUsers, toPublicUser,
   ensureProfile, loadSharedData, saveSharedData, subscribeShared, backupBom,
 } from './utils/store-supabase';
+import type { BomStoreKey } from './utils/store-supabase';
 import { onFbAuthChange, fbSignOut } from './utils/auth-fb';
 import { computeSurplus, computeKits } from './utils/calc';
 import { computeMrpEngine } from './utils/mrp';
-import { computeMetal, filterBomByEntite } from './utils/calc-metal';
+import { computeMetal } from './utils/calc-metal';
 import { computeEmballage } from './utils/calc-emballage';
 import { uid } from './utils/fmt';
 import { normCode } from './utils/prepare';
@@ -58,7 +59,9 @@ export default function App() {
   const [tab, setTab] = useState<Tab>('dashboard');
 
   const [pdp, setPdp] = useState<PDPRow[]>([]);
-  const [bom, setBom] = useState<BOMRow[]>([]);
+  const [bomPlastique, setBomPlastique] = useState<BOMRow[]>([]);
+  const [bomEmballage, setBomEmballage] = useState<BOMRow[]>([]);
+  const [bomMetal, setBomMetal] = useState<BOMRow[]>([]);
   const [stock, setStock] = useState<StockRow[]>([]);
   const [stockTeinture, setStockTeinture] = useState<StockRow[]>([]);
   const [stockMetal, setStockMetal] = useState<StockRow[]>([]);
@@ -127,7 +130,9 @@ export default function App() {
     const unsub = subscribeShared((key, rows) => {
       switch (key) {
         case 'pdp': setPdp(rows as PDPRow[]); break;
-        case 'bom': setBom(rows as BOMRow[]); break;
+        case 'bomPlastique': setBomPlastique(rows as BOMRow[]); break;
+        case 'bomEmballage': setBomEmballage(rows as BOMRow[]); break;
+        case 'bomMetal': setBomMetal(rows as BOMRow[]); break;
         case 'stock': setStock(rows as StockRow[]); break;
         case 'stockTeinture': setStockTeinture(rows as StockRow[]); break;
         case 'stockMetal': setStockMetal(rows as StockRow[]); break;
@@ -142,10 +147,12 @@ export default function App() {
   const restoreData = async () => {
     try {
       const d = await loadSharedData();
-      const hasData = [d.pdp, d.bom, d.stock, d.stockTeinture, d.stockMetal, d.emballage, d.correspondancePrepare].some(arr => arr.length > 0);
+      const hasData = [d.pdp, d.bomPlastique, d.bomEmballage, d.bomMetal, d.stock, d.stockTeinture, d.stockMetal, d.emballage, d.correspondancePrepare].some(arr => arr.length > 0);
       if (hasData) {
         setPdp(d.pdp);
-        setBom(d.bom);
+        setBomPlastique(d.bomPlastique);
+        setBomEmballage(d.bomEmballage);
+        setBomMetal(d.bomMetal);
         setStock(d.stock);
         setStockTeinture(d.stockTeinture);
         setStockMetal(d.stockMetal);
@@ -181,6 +188,9 @@ export default function App() {
   // Entités autorisées pour l'utilisateur connecté (règle définie par l'admin).
   const allowed = useMemo(() => allowedEntitesOf(user), [user]);
   const isAdmin = user?.role === 'admin';
+  // L'onglet « Accès » n'appartient qu'à une liste blanche d'emails :
+  // le rôle admin ne suffit pas (il ne donne que les droits d'édition BOM).
+  const canManageAcces = !!user && ADMIN_EMAILS.includes(user.email.toLowerCase());
 
   // Une entité retirée des droits doit fermer l'écran de travail.
   useEffect(() => {
@@ -190,10 +200,10 @@ export default function App() {
     }
   }, [entite, allowed]);
 
-  // L'onglet « Accès » est réservé aux administrateurs.
+  // L'onglet « Accès » n'est ouvert qu'à la liste blanche ADMIN_EMAILS.
   useEffect(() => {
-    if (tab === 'acces' && !isAdmin) setTab('dashboard');
-  }, [tab, isAdmin]);
+    if (tab === 'acces' && !canManageAcces) setTab('dashboard');
+  }, [tab, canManageAcces]);
 
   const selectEntite = (e: Entite) => {
     if (!allowed.includes(e)) return;
@@ -229,26 +239,40 @@ export default function App() {
   }, []);
 
   const handlePDP = (d: PDPRow[]) => { setPdp(d); void persist('pdp', d); };
-  const handleBOM = (d: BOMRow[]) => { setBom(d); void persist('bom', d); };
+  // BOM : 3 emplacements séparés par entité (PLASTIQUE / EMBALLAGE / METAL)
+  const handleBomPlastique = (d: BOMRow[]) => { setBomPlastique(d); void persist('bomPlastique', d); };
+  const handleBomEmballage = (d: BOMRow[]) => { setBomEmballage(d); void persist('bomEmballage', d); };
+  const handleBomMetal = (d: BOMRow[]) => { setBomMetal(d); void persist('bomMetal', d); };
   const handleStock = (d: StockRow[]) => { setStock(d); void persist('stock', d); };
   const handleStockTeinture = (d: StockRow[]) => { setStockTeinture(d); void persist('stockTeinture', d); };
   const handleStockMetal = (d: StockRow[]) => { setStockMetal(d); void persist('stockMetal', d); };
   const handleEmballage = (d: EmballageRow[]) => { setEmballage(d); void persist('emballage', d); };
   const handleCorrespondance = (d: CorrespondanceRow[]) => { setCorrespondance(d); void persist('correspondancePrepare', d); };
 
+  const bomStateOf = (k: BomStoreKey): BOMRow[] =>
+    k === 'bomPlastique' ? bomPlastique : k === 'bomEmballage' ? bomEmballage : bomMetal;
+  const setBomOf = (k: BomStoreKey, d: BOMRow[]) => {
+    if (k === 'bomPlastique') handleBomPlastique(d);
+    else if (k === 'bomEmballage') handleBomEmballage(d);
+    else handleBomMetal(d);
+  };
+
   const handleImport = (rows: SharedRows) => {
     if (!importTarget) return;
     switch (importTarget) {
       case 'pdp': handlePDP(rows as PDPRow[]); break;
-      case 'bom':
+      case 'bomPlastique':
+      case 'bomEmballage':
+      case 'bomMetal':
         // Réservé admin + jamais remplacer par un import vide ou raté.
         // Une sauvegarde automatique est créée avant tout remplacement (→ ♻️ Restaurer).
         {
           const incoming = rows as BOMRow[];
           if (user?.role !== 'admin' || incoming.length === 0) return;
+          const key = importTarget;
           void (async () => {
-            await backupBom(bom);
-            handleBOM(incoming);
+            await backupBom(key, bomStateOf(key));
+            setBomOf(key, incoming);
           })();
         }
         break;
@@ -297,17 +321,10 @@ export default function App() {
     clearSession();
     setUser(null);
     setEntite(null);
-    setPdp([]); setBom([]); setStock([]); setStockTeinture([]); setStockMetal([]); setEmballage([]); setCorrespondance([]);
+    setPdp([]); setBomPlastique([]); setBomEmballage([]); setBomMetal([]); setStock([]); setStockTeinture([]); setStockMetal([]); setEmballage([]); setCorrespondance([]);
   };
 
-  // ── Calculs par entité ──
-  // Plastique : on conserve la BOM complète et l'algorithme existant, strictement
-  // inchangés (MATIERE / FINI / METALISE continuent de participer au calcul comme avant).
-  // Le cloisonnement strict ne s'applique qu'aux NOUVELLES entités.
-  const bomPlastique = bom;
-
-  // Métal : sous-ensemble dédié (types métal uniquement) + explosion des sous-ensembles.
-  const bomMetal = useMemo(() => filterBomByEntite(bom, 'METAL'), [bom]);
+  // ── Calculs par entité (chaque BOM dans son propre emplacement) ──
 
   const surplus = useMemo(
     () => computeSurplus(pdp, bomPlastique, stock),
@@ -391,6 +408,7 @@ export default function App() {
     ] : [
       { id: 'dashboard', label: '📈 Dashboard' },
       { id: 'pdp', label: '📊 PDP', badge: pdp.length },
+      { id: 'bom', label: '🗂️ BOM', badge: bomEmballage.length },
       { id: 'emballage', label: '📦 Emballage', badge: emballage.length },
       { id: 'stock', label: '🏷️ Stock', badge: stock.length },
       { id: 'surplusEmballage', label: '⚡ Surplus', badge: emballageComputed.filter(r => r.etat === 'LANCER_COMMANDE').length },
@@ -421,6 +439,14 @@ export default function App() {
               <span className="px-2 py-0.5 rounded-lg bg-white/10 text-[11px] font-semibold tracking-wide">
                 {meta.label}
               </span>
+              {import.meta.env.MODE !== 'prod' && (
+                <span
+                  title={`Environnement de développement — projet ${import.meta.env.VITE_FIREBASE_PROJECT_ID}`}
+                  className="ml-1 px-2 py-0.5 rounded-lg bg-amber-400 text-amber-950 text-[11px] font-bold tracking-wide"
+                >
+                  DEV
+                </span>
+              )}
             </h1>
             <p className="text-[11px] text-slate-400 flex items-center gap-1.5">
               {syncing ? (
@@ -502,7 +528,7 @@ export default function App() {
               )}
             </button>
           ))}
-          {isAdmin && (
+          {canManageAcces && (
             <button
               onClick={() => setTab('acces')}
               className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-sm font-medium whitespace-nowrap transition-all ${
@@ -523,7 +549,7 @@ export default function App() {
           <>
             {tab === 'dashboard' && <DashboardTab surplus={surplus} stock={stock} kits={kits} />}
             {tab === 'pdp' && <PDPTab data={pdp} onChange={handlePDP} onImport={() => setImportTarget('pdp')} />}
-            {tab === 'bom' && <BOMTab data={bomPlastique} onChange={handleBOM} onImport={() => setImportTarget('bom')} isAdmin={user.role === 'admin'} />}
+            {tab === 'bom' && <BOMTab data={bomPlastique} onChange={handleBomPlastique} onImport={() => setImportTarget('bomPlastique')} isAdmin={isAdmin} bomKey="bomPlastique" />}
             {tab === 'stock' && <StockTab data={stock} onChange={handleStock} onImport={() => setImportTarget('stock')} title="📦 Stock Plastique" />}
             {tab === 'stockTeinture' && <StockTab data={stockTeinture} onChange={handleStockTeinture} onImport={() => setImportTarget('stockTeinture')} title="🎨 Stock Teinture" />}
             {tab === 'besoinSF' && <BesoinSFTab surplus={surplus} />}
@@ -547,7 +573,7 @@ export default function App() {
           <>
             {tab === 'dashboard' && <MetalDashboard mrp={mrpMetal} stock={stockMetal} />}
             {tab === 'pdp' && <PDPTab data={pdp} onChange={handlePDP} onImport={() => setImportTarget('pdp')} />}
-            {tab === 'bom' && <BOMTab data={bomMetal} onChange={handleBOM} onImport={() => setImportTarget('bom')} isAdmin={user.role === 'admin'} />}
+            {tab === 'bom' && <BOMTab data={bomMetal} onChange={handleBomMetal} onImport={() => setImportTarget('bomMetal')} isAdmin={isAdmin} bomKey="bomMetal" headerVariant="metal" />}
             {tab === 'stockMetal' && <StockTab data={stockMetal} onChange={handleStockMetal} onImport={() => setImportTarget('stockMetal')} title="⚙️ Stock Métal" />}
             {tab === 'surplusMetal' && <SurplusMetalTab mrp={mrpMetal} stock={stockMetal} />}
           </>
@@ -557,6 +583,7 @@ export default function App() {
           <>
             {tab === 'dashboard' && <EmballageDashboard rows={emballageComputed} />}
             {tab === 'pdp' && <PDPTab data={pdp} onChange={handlePDP} onImport={() => setImportTarget('pdp')} />}
+            {tab === 'bom' && <BOMTab data={bomEmballage} onChange={handleBomEmballage} onImport={() => setImportTarget('bomEmballage')} isAdmin={isAdmin} bomKey="bomEmballage" />}
             {tab === 'emballage' && <EmballageTab data={emballage} onChange={handleEmballage} onImport={() => setImportTarget('emballage')} />}
             {tab === 'stock' && <StockTab data={stock} onChange={handleStock} onImport={() => setImportTarget('stock')} title="🏷️ Stock" />}
             {tab === 'surplusEmballage' && <SurplusEmballageTab data={emballage} />}
@@ -564,7 +591,7 @@ export default function App() {
         )}
 
         {/* Gestion des accès : hors entités, visible uniquement par un admin. */}
-        {tab === 'acces' && isAdmin && <AccesTab me={user} />}
+        {tab === 'acces' && canManageAcces && <AccesTab me={user} />}
       </main>
 
       <footer className="border-t border-slate-200 bg-white/80 backdrop-blur py-4 text-center text-xs text-slate-400">
@@ -576,6 +603,8 @@ export default function App() {
           type={importTarget}
           onImport={handleImport}
           onClose={() => setImportTarget(null)}
+          bomDefaultType={importTarget === 'bomMetal' ? 'METALE' : undefined}
+          headers={importTarget === 'bomMetal' ? ['CODE PRODUIT FINI','Designation','CODE SF','Désignation','Quantité'] : undefined}
         />
       )}
     </div>

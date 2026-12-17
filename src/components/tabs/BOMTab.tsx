@@ -2,12 +2,17 @@ import { useEffect, useState } from 'react';
 import type { BOMRow, BOMType } from '../../types';
 import { formatBOMType } from '../../utils/fmt';
 import { backupBom, hasBomBackup, loadBomBackup } from '../../utils/store-supabase';
+import type { BomStoreKey } from '../../utils/store-supabase';
 
 interface Props {
   data: BOMRow[];
   onChange: (d: BOMRow[]) => void;
   onImport: () => void;
   isAdmin: boolean;
+  /** Emplacement BOM (séparé par entité) pour sauvegarde/restauration */
+  bomKey: BomStoreKey;
+  /** Affichage des en-têtes : format ERP métal ou format standard */
+  headerVariant?: 'default' | 'metal';
 }
 
 const TC: Record<BOMType, string> = {
@@ -22,15 +27,15 @@ const TC: Record<BOMType, string> = {
   MATIERE: 'bg-gray-100 text-gray-600',
 };
 
-export default function BOMTab({ data, onChange, onImport, isAdmin }: Props) {
+export default function BOMTab({ data, onChange, onImport, isAdmin, bomKey, headerVariant = 'default' }: Props) {
   const [search, setSearch] = useState('');
   const [hasBackup, setHasBackup] = useState(false);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (!isAdmin) return;
-    void hasBomBackup().then(setHasBackup);
-  }, [isAdmin, data.length]);
+    void hasBomBackup(bomKey).then(setHasBackup);
+  }, [isAdmin, bomKey, data.length]);
 
   const q = search.toLowerCase();
   const filtered = data.filter(r =>
@@ -45,7 +50,7 @@ export default function BOMTab({ data, onChange, onImport, isAdmin }: Props) {
     if (!window.confirm(`Supprimer toute la BOM (${data.length} lignes) ?\nUne sauvegarde sera créée et pourra être restaurée.`)) return;
     setBusy(true);
     try {
-      await backupBom(data);
+      await backupBom(bomKey, data);
       setHasBackup(true);
       onChange([]);
     } finally {
@@ -57,12 +62,12 @@ export default function BOMTab({ data, onChange, onImport, isAdmin }: Props) {
     if (!window.confirm('Restaurer la dernière sauvegarde de la BOM ?\nLa BOM actuelle sera sauvegardée avant remplacement.')) return;
     setBusy(true);
     try {
-      const bak = await loadBomBackup();
+      const bak = await loadBomBackup(bomKey);
       if (bak.length === 0) {
         window.alert('Aucune sauvegarde disponible.');
         return;
       }
-      if (data.length > 0) await backupBom(data);
+      if (data.length > 0) await backupBom(bomKey, data);
       onChange(bak);
     } finally {
       setBusy(false);
@@ -111,30 +116,53 @@ export default function BOMTab({ data, onChange, onImport, isAdmin }: Props) {
           <table className="w-full text-sm">
             <thead className="bg-slate-800 text-white sticky top-0 z-10">
               <tr>
-                <th className="px-4 py-3 text-left text-xs font-semibold">Parent</th>
-                <th className="px-4 py-3 text-left text-xs font-semibold">Code Composant</th>
-                <th className="px-4 py-3 text-left text-xs font-semibold">Désignation</th>
-                <th className="px-4 py-3 text-center text-xs font-semibold">Qté</th>
-                <th className="px-4 py-3 text-center text-xs font-semibold">N-moule</th>
-                <th className="px-4 py-3 text-center text-xs font-semibold">Type</th>
+                {headerVariant === 'metal' ? (
+                  <>
+                    <th className="px-4 py-3 text-left text-xs font-semibold">CODE PRODUIT FINI</th>
+                    <th className="px-4 py-3 text-left text-xs font-semibold">Designation</th>
+                    <th className="px-4 py-3 text-left text-xs font-semibold">CODE SF</th>
+                    <th className="px-4 py-3 text-left text-xs font-semibold">Désignation</th>
+                    <th className="px-4 py-3 text-center text-xs font-semibold">Quantité</th>
+                  </>
+                ) : (
+                  <>
+                    <th className="px-4 py-3 text-left text-xs font-semibold">Parent</th>
+                    <th className="px-4 py-3 text-left text-xs font-semibold">Code Composant</th>
+                    <th className="px-4 py-3 text-left text-xs font-semibold">Désignation</th>
+                    <th className="px-4 py-3 text-center text-xs font-semibold">Qté</th>
+                    <th className="px-4 py-3 text-center text-xs font-semibold">N-moule</th>
+                    <th className="px-4 py-3 text-center text-xs font-semibold">Type</th>
+                  </>
+                )}
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
               {filtered.map(row => (
                 <tr key={row.id} className="hover:bg-gray-50">
                   <td className="px-4 py-2 font-mono text-xs font-semibold text-green-700">{row.parentPF}</td>
-                  <td className="px-4 py-2 font-mono text-xs">{row.codeERP}</td>
-                  <td className="px-4 py-2 text-xs text-gray-600">{row.designation}</td>
-                  <td className="px-4 py-2 text-center font-mono text-xs">{row.quantite}</td>
-                  <td className="px-4 py-2 text-center font-mono text-xs">{row.nmoule || '-'}</td>
-                  <td className="px-4 py-2 text-center">
-                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${TC[row.type] || 'bg-gray-100 text-gray-600'}`}>{formatBOMType(row.type)}</span>
-                  </td>
+                  {headerVariant === 'metal' ? (
+                    <>
+                      <td className="px-4 py-2 text-xs text-gray-500">-</td>
+                      <td className="px-4 py-2 font-mono text-xs">{row.codeERP}</td>
+                      <td className="px-4 py-2 text-xs text-gray-600">{row.designation}</td>
+                      <td className="px-4 py-2 text-center font-mono text-xs">{row.quantite}</td>
+                    </>
+                  ) : (
+                    <>
+                      <td className="px-4 py-2 font-mono text-xs">{row.codeERP}</td>
+                      <td className="px-4 py-2 text-xs text-gray-600">{row.designation}</td>
+                      <td className="px-4 py-2 text-center font-mono text-xs">{row.quantite}</td>
+                      <td className="px-4 py-2 text-center font-mono text-xs">{row.nmoule || '-'}</td>
+                      <td className="px-4 py-2 text-center">
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${TC[row.type] || 'bg-gray-100 text-gray-600'}`}>{formatBOMType(row.type)}</span>
+                      </td>
+                    </>
+                  )}
                 </tr>
               ))}
               {filtered.length === 0 && (
                 <tr>
-                  <td colSpan={6} className="text-center py-12 text-gray-400">
+                  <td colSpan={headerVariant === 'metal' ? 5 : 6} className="text-center py-12 text-gray-400">
                     {search ? 'Aucun résultat' : 'Aucune nomenclature'}
                   </td>
                 </tr>

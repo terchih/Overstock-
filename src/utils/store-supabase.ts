@@ -7,7 +7,7 @@ import type {
   SharedData, SharedKey, SharedRows, StoredUser, User, Role, Entite,
   PDPRow, CorrespondanceRow, BOMRow, StockRow, EmballageRow,
 } from '../types';
-import { ENTITES } from '../types';
+import { ENTITES, ADMIN_EMAILS, entiteOfBomType } from '../types';
 import { uid } from './fmt';
 import { buildCorrespondanceSeed } from './prepare';
 
@@ -27,11 +27,17 @@ const CHUNK_SIZE = 600; // ~100 Ko / chunk → largement < 1 Mio
 const docOf = (id: string) => doc(db!, COLLECTION, id);
 const dataDoc = () => docOf('data');
 const corrDoc = () => docOf('correspondancePrepare');
-const bomMetaDoc = () => docOf('bom_meta');
-const bomChunkDoc = (i: number) => docOf('bom_' + i);
-// Sauvegarde de sécurité de la BOM (restauration après suppression/import)
-const bakMetaDoc = () => docOf('bak_meta');
-const bakChunkDoc = (i: number) => docOf('bak_' + i);
+// BOM par entité (chunkée, chacune séparée)
+export type BomStoreKey = 'bomPlastique' | 'bomEmballage' | 'bomMetal';
+const BOM_STORE_KEYS: BomStoreKey[] = ['bomPlastique', 'bomEmballage', 'bomMetal'];
+const bomMetaDoc = (key: BomStoreKey) => docOf(key + '_meta');
+const bomChunkDoc = (key: BomStoreKey, i: number) => docOf(key + '_' + i);
+// Sauvegarde de sécurité BOM (par entité)
+const bakMetaDoc = (key: BomStoreKey) => docOf('bak_' + key + '_meta');
+const bakChunkDoc = (key: BomStoreKey, i: number) => docOf('bak_' + key + '_' + i);
+// Legacy (ancienne BOM globale unique) — migration uniquement
+const legacyBomMetaDoc = () => docOf('bom_meta');
+const legacyBomChunkDoc = (i: number) => docOf('bom_' + i);
 
 const markMigrated = (key: string): void => {
   try { localStorage.setItem('mrp_migrated_v1_' + key, '1'); } catch { /* */ }
@@ -97,8 +103,59 @@ const fromDedicated = async <T,>(
   return [];
 };
 
+// ── BOM chunké par entité ───────────────────────────────────────
+const loadBomStore = async (key: BomStoreKey): Promise<{ rows: BOMRow[]; exists: boolean }> => {
+  const meta = await getDoc(bomMetaDoc(key));
+  if (!meta.exists()) return { rows: [], exists: false };
+  const count = (meta.data() as Record<string, unknown>).count as number | undefined ?? 0;
+  let rows: BOMRow[] = [];
+  for (let i = 0; i < count; i++) {
+    const c = await getDoc(bomChunkDoc(key, i));
+    if (c.exists()) rows = rows.concat(fieldRows(c.data() as Record<string, unknown>, 'rows') as BOMRow[]);
+  }
+  return { rows, exists: true };
+};
+
+const saveBomStore = async (key: BomStoreKey, rows: BOMRow[]): Promise<void> => {
+  markMigrated(key);
+  const batch = writeBatch(db!);
+  const parts: BOMRow[][] = [];
+  for (let i = 0; i < rows.length; i += CHUNK_SIZE) parts.push(rows.slice(i, i + CHUNK_SIZE));
+  for (let i = 0; i < parts.length; i++) batch.set(bomChunkDoc(key, i), { rows: parts[i] });
+  const meta = await getDoc(bomMetaDoc(key));
+  const oldCount = meta.exists() ? ((meta.data() as Record<string, unknown>).count as number | undefined ?? 0) : 0;
+  for (let i = parts.length; i < oldCount; i++) batch.set(bomChunkDoc(key, i), { rows: [] });
+  batch.set(bomMetaDoc(key), { count: parts.length, total: rows.length });
+  await batch.commit();
+};
+
+const loadLegacyBom = async (le: Record<string, unknown>): Promise<BOMRow[]> => {
+  const meta = await getDoc(legacyBomMetaDoc());
+  if (meta.exists()) {
+    const count = (meta.data() as Record<string, unknown>).count as number | undefined ?? 0;
+    let bom: BOMRow[] = [];
+    for (let i = 0; i < count; i++) {
+      const c = await getDoc(legacyBomChunkDoc(i));
+      if (c.exists()) bom = bom.concat(fieldRows(c.data() as Record<string, unknown>, 'rows') as BOMRow[]);
+    }
+    return bom;
+  }
+  return (fieldRows(le, 'bom') as BOMRow[] | undefined) ?? [];
+};
+
+const splitLegacyBom = (rows: BOMRow[]): Record<BomStoreKey, BOMRow[]> => {
+  const out: Record<BomStoreKey, BOMRow[]> = { bomPlastique: [], bomEmballage: [], bomMetal: [] };
+  for (const r of rows) {
+    const e = entiteOfBomType(r.type);
+    if (e === 'METAL') out.bomMetal.push(r);
+    else if (e === 'EMBALLAGE') out.bomEmballage.push(r);
+    else out.bomPlastique.push(r); // PLASTIQUE + types historiques/FINI/MATIERE/etc. préservés
+  }
+  return out;
+};
+
 export async function loadSharedData(): Promise<SharedData> {
-  const empty: SharedData = { pdp: [], bom: [], stock: [], stockTeinture: [], stockMetal: [], emballage: [], correspondancePrepare: [] };
+  const empty: SharedData = { pdp: [], bomPlastique: [], bomEmballage: [], bomMetal: [], stock: [], stockTeinture: [], stockMetal: [], emballage: [], correspondancePrepare: [] };
   if (!db) return empty;
   try {
     const le = await readLegacy();
@@ -113,19 +170,29 @@ export async function loadSharedData(): Promise<SharedData> {
       le,
     );
 
-    // BOM (chunké)
-    let bom: BOMRow[] = [];
-    const meta = await getDoc(bomMetaDoc());
-    if (meta.exists()) {
-      const count = (meta.data() as Record<string, unknown>).count as number | undefined ?? 0;
-      for (let i = 0; i < count; i++) {
-        const c = await getDoc(bomChunkDoc(i));
-        if (c.exists()) bom = bom.concat(fieldRows(c.data() as Record<string, unknown>, 'rows') as BOMRow[]);
+    // BOM séparées par entité (+ migration depuis l'ancienne BOM globale)
+    const loaded = await Promise.all(BOM_STORE_KEYS.map(async k => [k, await loadBomStore(k)] as const));
+    const byKey = Object.fromEntries(loaded) as Record<BomStoreKey, { rows: BOMRow[]; exists: boolean }>;
+    let bomPlastique = byKey.bomPlastique.rows;
+    let bomEmballage = byKey.bomEmballage.rows;
+    let bomMetal = byKey.bomMetal.rows;
+    const anyNew = BOM_STORE_KEYS.some(k => byKey[k].exists);
+    if (!anyNew) {
+      const legacy = await loadLegacyBom(le);
+      if (legacy.length > 0) {
+        const split = splitLegacyBom(legacy);
+        bomPlastique = split.bomPlastique;
+        bomEmballage = split.bomEmballage;
+        bomMetal = split.bomMetal;
+        // Migration best-effort vers les 3 emplacements séparés
+        void (async () => {
+          try {
+            await saveBomStore('bomPlastique', split.bomPlastique);
+            await saveBomStore('bomEmballage', split.bomEmballage);
+            await saveBomStore('bomMetal', split.bomMetal);
+          } catch { /* */ }
+        })();
       }
-    } else {
-      const legacy = fieldRows(le, 'bom') as BOMRow[] | undefined ?? [];
-      bom = legacy;
-      if (legacy.length > 0) void migrateBom(legacy).catch(() => { /* */ });
     }
 
     // CorrespondancePrepare (propre document)
@@ -140,58 +207,76 @@ export async function loadSharedData(): Promise<SharedData> {
       correspondancePrepare = buildCorrespondanceSeed(fieldRows(le, 'correspondance') as CorrespondanceRow[] | undefined ?? []);
     }
 
-    return { pdp, bom, stock, stockTeinture, stockMetal, emballage, correspondancePrepare };
+    return { pdp, bomPlastique, bomEmballage, bomMetal, stock, stockTeinture, stockMetal, emballage, correspondancePrepare };
   } catch (err) {
     console.warn('Firestore loadSharedData failed:', err);
     return empty;
   }
-};
+}
 
-// Découpe et écrit le BOM en chunks (migration best-effort)
-const migrateBom = async (rows: BOMRow[]): Promise<void> => {
-  const batch = writeBatch(db!);
-  const parts: BOMRow[][] = [];
-  for (let i = 0; i < rows.length; i += CHUNK_SIZE) parts.push(rows.slice(i, i + CHUNK_SIZE));
-  for (let i = 0; i < parts.length; i++) batch.set(bomChunkDoc(i), { rows: parts[i] });
-  batch.set(bomMetaDoc(), { count: parts.length, total: rows.length });
-  markMigrated('bom');
-  await batch.commit();
-};
-
-// ── Sauvegarde de sécurité BOM (pour « Restaurer ») ────────────
-// Même découpage en chunks que la BOM elle-même (limite 1 Mio/doc).
-export async function backupBom(rows: BOMRow[]): Promise<void> {
+// ── Sauvegarde de sécurité BOM (par entité) ────────────────────
+export async function backupBom(key: BomStoreKey, rows: BOMRow[]): Promise<void> {
   if (!db || rows.length === 0) return;
   const parts: BOMRow[][] = [];
   for (let i = 0; i < rows.length; i += CHUNK_SIZE) parts.push(rows.slice(i, i + CHUNK_SIZE));
   const batch = writeBatch(db);
-  for (let i = 0; i < parts.length; i++) batch.set(bakChunkDoc(i), { rows: parts[i] });
-  batch.set(bakMetaDoc(), { count: parts.length, total: rows.length, savedAt: new Date().toISOString() });
+  for (let i = 0; i < parts.length; i++) batch.set(bakChunkDoc(key, i), { rows: parts[i] });
+  batch.set(bakMetaDoc(key), { count: parts.length, total: rows.length, savedAt: new Date().toISOString() });
   await batch.commit();
 }
 
-export async function hasBomBackup(): Promise<boolean> {
-  if (!db) return false;
+const loadLegacyGlobalBackup = async (): Promise<BOMRow[]> => {
   try {
-    const meta = await getDoc(bakMetaDoc());
-    if (!meta.exists()) return false;
-    return (((meta.data() as Record<string, unknown>).total as number | undefined) ?? 0) > 0;
-  } catch { return false; }
-}
-
-export async function loadBomBackup(): Promise<BOMRow[]> {
-  if (!db) return [];
-  try {
-    const meta = await getDoc(bakMetaDoc());
+    const meta = await getDoc(docOf('bak_meta'));
     if (!meta.exists()) return [];
     const count = ((meta.data() as Record<string, unknown>).count as number | undefined) ?? 0;
     let bak: BOMRow[] = [];
     for (let i = 0; i < count; i++) {
-      const c = await getDoc(bakChunkDoc(i));
+      const c = await getDoc(docOf('bak_' + i));
       if (c.exists()) bak = bak.concat(((c.data() as Record<string, unknown>).rows as BOMRow[] | undefined) ?? []);
     }
     return bak;
   } catch { return []; }
+};
+
+const filterBackupForKey = (rows: BOMRow[], key: BomStoreKey): BOMRow[] =>
+  rows.filter(r => {
+    const e = entiteOfBomType(r.type);
+    if (key === 'bomMetal') return e === 'METAL';
+    if (key === 'bomEmballage') return e === 'EMBALLAGE';
+    return e !== 'METAL' && e !== 'EMBALLAGE'; // bomPlastique: tout le reste (historique préservé)
+  });
+
+export async function hasBomBackup(key: BomStoreKey): Promise<boolean> {
+  if (!db) return false;
+  try {
+    const meta = await getDoc(bakMetaDoc(key));
+    if (meta.exists() && (((meta.data() as Record<string, unknown>).total as number | undefined) ?? 0) > 0) return true;
+  } catch { /* */ }
+  // Fallback: ancienne sauvegarde globale unique
+  try {
+    const legacy = await getDoc(docOf('bak_meta'));
+    return legacy.exists() && (((legacy.data() as Record<string, unknown>).total as number | undefined) ?? 0) > 0;
+  } catch { return false; }
+}
+
+export async function loadBomBackup(key: BomStoreKey): Promise<BOMRow[]> {
+  if (!db) return [];
+  try {
+    const meta = await getDoc(bakMetaDoc(key));
+    if (meta.exists()) {
+      const count = ((meta.data() as Record<string, unknown>).count as number | undefined) ?? 0;
+      let bak: BOMRow[] = [];
+      for (let i = 0; i < count; i++) {
+        const c = await getDoc(bakChunkDoc(key, i));
+        if (c.exists()) bak = bak.concat(((c.data() as Record<string, unknown>).rows as BOMRow[] | undefined) ?? []);
+      }
+      if (bak.length > 0) return bak;
+    }
+  } catch { /* */ }
+  // Fallback: ancienne sauvegarde globale, filtrée par entité
+  const legacy = await loadLegacyGlobalBackup();
+  return legacy.length ? filterBackupForKey(legacy, key) : [];
 }
 
 // ── Sauvegarde ──────────────────────────────────────────────────
@@ -205,18 +290,8 @@ export async function saveSharedData(key: SharedKey, rows: SharedRows): Promise<
     return;
   }
 
-  if (key === 'bom') {
-    markMigrated('bom');
-    const batch = writeBatch(db);
-    const parts: BOMRow[][] = [];
-    for (let i = 0; i < data.length; i += CHUNK_SIZE) parts.push(data.slice(i, i + CHUNK_SIZE) as BOMRow[]);
-    for (let i = 0; i < parts.length; i++) batch.set(bomChunkDoc(i), { rows: parts[i] });
-    // supprime les chunks excédentaires
-    const meta = await getDoc(bomMetaDoc());
-    const oldCount = meta.exists() ? ((meta.data() as Record<string, unknown>).count as number | undefined ?? 0) : 0;
-    for (let i = parts.length; i < oldCount; i++) batch.set(bomChunkDoc(i), { rows: [] });
-    batch.set(bomMetaDoc(), { count: parts.length, total: data.length });
-    await batch.commit();
+  if (key === 'bomPlastique' || key === 'bomEmballage' || key === 'bomMetal') {
+    await saveBomStore(key, data as BOMRow[]);
     return;
   }
 
@@ -270,28 +345,33 @@ export function subscribeShared(
     emitNonEmpty('emballage', snap.exists() ? fieldRows(snap.data() as Record<string, unknown>, 'rows') : []);
   }, e => { console.warn('sub emballage', e); }));
 
-  // BOM (rechargé complet via la métadonnée)
-  unsubs.push(onSnapshot(bomMetaDoc(), async snap => {
-    let bom: BOMRow[] = [];
-    if (snap.exists()) {
-      const count = (snap.data() as Record<string, unknown>).count as number | undefined ?? 0;
-      for (let i = 0; i < count; i++) {
-        const c = await getDoc(bomChunkDoc(i));
-        if (c.exists()) bom = bom.concat(fieldRows(c.data() as Record<string, unknown>, 'rows') as BOMRow[]);
+  // BOM (3 emplacements séparés)
+  for (const key of BOM_STORE_KEYS) {
+    unsubs.push(onSnapshot(bomMetaDoc(key), async snap => {
+      let bom: BOMRow[] = [];
+      if (snap.exists()) {
+        const count = (snap.data() as Record<string, unknown>).count as number | undefined ?? 0;
+        for (let i = 0; i < count; i++) {
+          const c = await getDoc(bomChunkDoc(key, i));
+          if (c.exists()) bom = bom.concat(fieldRows(c.data() as Record<string, unknown>, 'rows') as BOMRow[]);
+        }
       }
-    }
-    emitNonEmpty('bom', bom);
-  }, e => { console.warn('sub bom', e); }));
+      emitNonEmpty(key, bom);
+    }, e => { console.warn('sub ' + key, e); }));
+  }
 
   // CorrespondancePrepare (le vide est autorisé une fois l'utilisateur avoir sauvegardé)
   unsubs.push(onSnapshot(corrDoc(), snap => {
-    const rows = snap.exists() ? ((snap.data() as Record<string, unknown>).rows as CorrespondanceRow[] | undefined ?? []) : [];
+    const rows = snap.exists() ? ((corrSnapRows(snap)) as CorrespondanceRow[]) : [];
     if (rows.length === 0 && !isCorrDirty()) return;
     callback('correspondancePrepare', rows);
   }, e => { console.warn('sub corr', e); }));
 
   return () => unsubs.forEach(u => u());
 }
+
+const corrSnapRows = (snap: { exists(): boolean; data(): unknown }): unknown[] =>
+  snap.exists() ? ((snap.data() as Record<string, unknown>).rows as unknown[] | undefined ?? []) : [];
 
 // ── Users (Firestore) ──────────────────────────────────────────
 
@@ -391,7 +471,10 @@ export async function ensureProfile(email: string, name: string): Promise<User |
       email,
       name: name || email.split('@')[0],
       createdAt: new Date().toISOString(),
-      role: 'user',
+      // Les comptes de la liste blanche ADMIN_EMAILS arrivent en admin :
+      // un profil ne peut pas s'auto-promouvoir (AccesTab verrouille sa propre
+      // ligne), donc sans ça un nouvel environnement resterait bloqué.
+      role: ADMIN_EMAILS.includes(email.toLowerCase()) ? 'admin' : 'user',
     };
     await saveUser(fresh);
     return toPublicUser(fresh);

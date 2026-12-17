@@ -1,6 +1,8 @@
 {
   "projects": {
-    "default": "overstock-a8b24"
+    "default": "overstock-a8b24",
+    "prod": "overstock-a8b24",
+    "dev": "overstock-dev-mrp"
   },
   "targets": {},
   "etags": {}
